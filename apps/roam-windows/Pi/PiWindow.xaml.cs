@@ -5,7 +5,8 @@
 // drags, snaps and opens the system menu; while the cover is up, the whole titlebar area is (TitlebarLayout and
 // PagePointer in Pi.Core). F11 puts the window in full screen: no caption buttons, the whole top edge the page's. The
 // text scale and the window's rasterization scale are followed live (TitlebarLayout, "Lengths"). The window's colours
-// follow the page's light or dark preference (`system`: Windows').
+// follow the page's light or dark preference (`system`: Windows'). PiHub keeps the system frame instead: its
+// native caption is outside the web client area, and any update button has a separate row above the page.
 //
 // Nothing flashes: the window's own surface, XAML's background, the cover and WebView2's own background are the page's
 // background colour, the window is cloaked until XAML drew its first frame (FirstFrame.cs), and the cover stays over
@@ -87,15 +88,28 @@ public sealed partial class PiWindow : Window
 	public PiWindow(PiChoice choice)
 	{
 		refused = choice as PiChoice.Refused;
-		pi = refused is null ? ChannelOf(choice) : null;
+		hub = choice is PiChoice.PiHub managed ? new PiHubServer(managed, App.End) : null;
+		pi = hub is not null ? (hub, _ => { }) : refused is null ? ChannelOf(choice) : null;
 		InitializeComponent();
-		Title = AppPackage.Variant.DisplayName;
-		// No XAML element is the title bar (no SetTitleBar): the caption is what the page answers the window may drag
-		// from, marked as regions (MarkCaption), so the rest of the bar stays the page's.
-		ExtendsContentIntoTitleBar = true;
-		AppWindow.TitleBar.PreferredHeightOption = TitleBarHeightOption.Tall;
-		AppWindow.TitleBar.ButtonBackgroundColor = Colors.Transparent;
-		AppWindow.TitleBar.ButtonInactiveBackgroundColor = Colors.Transparent;
+		Title = hub is null ? AppPackage.Variant.DisplayName : "PiHub";
+		if (hub is null)
+		{
+			// The ordinary Roam viewer keeps its existing page-drawn title bar.
+			ExtendsContentIntoTitleBar = true;
+			AppWindow.TitleBar.PreferredHeightOption = TitleBarHeightOption.Tall;
+			AppWindow.TitleBar.ButtonBackgroundColor = Colors.Transparent;
+			AppWindow.TitleBar.ButtonInactiveBackgroundColor = Colors.Transparent;
+		}
+		else
+		{
+			// The OS caption sits outside the client area. The desktop updater, when visible, gets its own row too.
+			ExtendsContentIntoTitleBar = false;
+			windowed.SetBorderAndTitleBar(true, true);
+			Root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+			Root.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
+			Grid.SetRow(KeyboardHold, 1);
+			Grid.SetRow(Cover, 1);
+		}
 		AppWindow.SetIcon(Path.Combine(AppContext.BaseDirectory, "Assets", AppPackage.Variant.Icon));
 		windowed.PreferredMinimumWidth = 480;
 		windowed.PreferredMinimumHeight = 360;
@@ -106,11 +120,13 @@ public sealed partial class PiWindow : Window
 		var messages = new WindowSubclass(this);
 		FirstFrame.Paint(this, messages, PageColor);
 		FullScreenKey.Attach(this, messages, ToggleFullScreen);
-		CursorWatch.Start(this, messages.Window, cursor =>
-		{
-			page?.PointerAt(layout.Pointer(cursor));
-			return layout.LookEachFrame;
-		});
+		AttachHub(messages);
+		if (hub is null)
+			CursorWatch.Start(this, messages.Window, cursor =>
+			{
+				page?.PointerAt(layout.Pointer(cursor));
+				return layout.LookEachFrame;
+			});
 		Root.Loaded += OnLoaded;
 		Root.SizeChanged += OnSizeChanged;
 		Root.ActualThemeChanged += OnThemeChanged;
@@ -130,6 +146,7 @@ public sealed partial class PiWindow : Window
 		Root.Loaded -= OnLoaded;
 		root = Root.XamlRoot;
 		root.Changed += OnRootChanged;
+		hub?.Start();
 		Unawaited.Run(refused is null ? StartPageAsync(WindowStart.Opened()) : SayRefusedAsync(refused), App.End);
 	}
 
@@ -173,6 +190,7 @@ public sealed partial class PiWindow : Window
 	void OnClosed(object sender, WindowEventArgs args)
 	{
 		closed = true;
+		tray?.Dispose();
 		Root.Loaded -= OnLoaded;
 		if (root is not null) root.Changed -= OnRootChanged;
 		Root.SizeChanged -= OnSizeChanged;
@@ -222,7 +240,7 @@ public sealed partial class PiWindow : Window
 	/// </summary>
 	static (IPiChannel Channel, Action<CoreWebView2> Prepare) ChannelOf(PiChoice choice)
 	{
-		string pis = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Pi", "pis");
+		string pis = PiDataDirectory.LocalPis();
 		string? chosen = choice.DataDirectory(pis);
 		string data = chosen ?? Path.Combine(pis, "default");
 		if (chosen is not null || Directory.Exists(data))
@@ -251,6 +269,7 @@ public sealed partial class PiWindow : Window
 		page = started;
 		// After the cover among the root's children, under it by the cover's z-index: UI Automation stops at the web
 		// view's own tree, so an element after it that is shown again is never found (measured: the cover raised again).
+		if (hub is not null) Grid.SetRow(started.View, 1);
 		Root.Children.Add(started.View);
 		// What the new web view's model starts in, before it tells anything.
 		Show(started.State);
@@ -293,6 +312,11 @@ public sealed partial class PiWindow : Window
 		// pixels, as the bar's), so the titlebar area and the covered caption end before it.
 		bool update = updateReady && !fullScreen;
 		UpdateBar.Visibility = update ? Visibility.Visible : Visibility.Collapsed;
+		if (hub is not null)
+		{
+			layout.Measure(new WindowMeasure(Root.ActualWidth, settings.TextScaleFactor, scale, null));
+			return;
+		}
 		UpdateBar.Margin = new Thickness(0, 0, titleBar.RightInset / scale, 0);
 		UpdateBar.Height = titleBar.Height / scale;
 		// Not while Windows reports no caption buttons (minimized, for a moment while restored: TitlebarLayout keeps the
@@ -339,6 +363,7 @@ public sealed partial class PiWindow : Window
 	/// <summary>Gives Windows the window's caption, <paramref name="rects"/> in physical pixels.</summary>
 	void MarkCaption(PhysicalRect[] rects)
 	{
+		if (hub is not null) return;
 		var source = InputNonClientPointerSource.GetForWindowId(AppWindow.Id);
 		// No rectangles (also cleared) give the caption back to WinUI's own title bar, the whole top of the window
 		// (measured): no caption is one rectangle of no size.
@@ -365,7 +390,7 @@ public sealed partial class PiWindow : Window
 		// A ring that is not active draws nothing, also while the page is shown.
 		Progress.IsActive = !shown && state.Loads;
 		if (shown) return;
-		StateText.Text = state.Describe();
+		StateText.Text = hub is { Ready: false } ? hub.Status : state.Describe();
 		Progress.Visibility = state.Loads ? Visibility.Visible : Visibility.Collapsed;
 		bool signedOut = state is WindowState.SignedOut;
 		var trouble = state.Trouble;
@@ -473,6 +498,7 @@ public sealed partial class PiWindow : Window
 		Root.Background = brush;
 		Cover.Background = brush;
 		if (page is not null) page.View.DefaultBackgroundColor = background;
+		if (hub is not null) return;
 		var glyph = Dark ? Colors.White : Colors.Black;
 		var titleBar = AppWindow.TitleBar;
 		titleBar.ButtonForegroundColor = glyph;

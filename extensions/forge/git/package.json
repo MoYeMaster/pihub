@@ -1,0 +1,26 @@
+{
+  "name": "forge-git",
+  "version": "0.1.0",
+  "type": "module",
+  "description": "Git 管理 · 使用项目的 Machine 和工作目录",
+  "keywords": ["pi-roam-plugin"],
+  "license": "UNLICENSED",
+  "engines": { "node": ">=26.15.1" },
+  "peerDependencies": {
+    "@earendil-works/pi-roam": "^1.12.0"
+  },
+  "exports": {
+    "./contract": "./contract.ts",
+    "./web": "./ui-contract.ts"
+  },
+  "devDependencies": {
+    "@earendil-works/pi-roam": "1.12.0",
+    "@types/node": "22.19.19",
+    "typescript": "7.1.1-rc"
+  },
+  "scripts": {
+    "check": "tsc -p . && pi-roam plugin check .",
+    "test:server": "node --disable-warning=ExperimentalWarning --import @earendil-works/pi-roam/v1/testing/register --test --test-timeout=120000 \"test/*.test.ts\"",
+    "test:page": "node --disable-warning=ExperimentalWarning --import @earendil-works/pi-roam/v1/testing/register --test --test-timeout=120000 --test-force-exit \"test/*.test.tsx\""
+  }
+}

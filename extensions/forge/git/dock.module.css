@@ -1,0 +1,106 @@
+.branch { max-width: 175px; }
+.branchError { max-width: 200px; font-size: 11px; }
+.badge { width: 6px; height: 6px; flex: 0 0 6px; margin-inline: 4px; border-radius: 50%; background: #8a8f99; }
+.badge[data-git-mark="added"] { background: #49b477; }
+.badge[data-git-mark="deleted"] { background: #e56666; }
+.badge[data-git-mark="modified"] { background: #d7aa47; }
+.diff { height: 100%; font: inherit; min-width: 0; min-height: 0; display: flex; flex-direction: column; overflow: hidden; }
+.diff > header { display: flex; gap: 8px; align-items: center; padding: 7px 12px; border-bottom: 1px solid var(--semantic-color-border-edge, #8883); }
+.diff > header span { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.diff p { padding: 0 12px; }
+.diff pre { flex: 1; overflow: auto; margin: 0; padding: 8px 12px; tab-size: 4; }
+.diff pre span { display: block; min-width: max-content; }
+.diff [data-line="added"] { background: #1baf5526; }
+.diff [data-line="removed"] { background: #e5515126; }
+.diff [data-line="hunk"] { background: #5786dd25; }
+.diff [data-line="header"] { font-weight: 600; }
+.sidebarHost { display: flex; flex-direction: column; min-width: 0; height: 100%; }
+.parentMenu { display: grid; gap: 5px; max-inline-size: 260px; padding: 6px 9px; overflow-wrap: anywhere; }
+.changeSummary { margin-block-start: 8px; min-inline-size: 0; color: var(--semantic-color-text-secondary, inherit); font: inherit; }
+.changeHeading { display: flex; align-items: center; gap: 2px; min-inline-size: 0; }
+.changeToggle { display: inline-flex; align-items: center; gap: 6px; min-inline-size: 0; padding: 3px 6px; margin-inline-start: -6px; border: 0; border-radius: var(--forge-control-radius, 8px); background: transparent; color: inherit; font: inherit; cursor: pointer; }
+.changeToggle svg { inline-size: 14px; block-size: 14px; flex: none; transition: rotate 120ms ease; }
+.changeToggle[aria-expanded="true"] svg { rotate: 90deg; }
+.changeToggle:not(:disabled):hover, .changeOpen:hover { background: var(--forge-selected, #8882); }
+.changeToggle:disabled { cursor: default; }
+.changeOpen { display: inline-grid; place-items: center; flex: none; inline-size: 24px; block-size: 24px; padding: 0; border: 0; border-radius: var(--forge-control-radius, 8px); background: transparent; color: inherit; cursor: pointer; }
+.changeAdded { color: var(--semantic-color-text-positive, #49b477); font-variant-numeric: tabular-nums; }
+.changeRemoved { color: var(--semantic-color-text-negative, #e56666); font-variant-numeric: tabular-nums; }
+.changeFiles { display: flex; flex-direction: column; gap: 1px; max-block-size: 240px; overflow: auto; margin-block-start: 4px; padding-inline: 4px; }
+.changeFile { display: flex; align-items: center; gap: 7px; inline-size: 100%; min-block-size: 26px; padding: 2px 5px; border: 0; border-radius: var(--forge-control-radius, 8px); background: transparent; color: var(--semantic-color-text-primary, inherit); font: inherit; text-align: start; cursor: pointer; }
+.changeFile:hover { background: var(--forge-selected, #8882); }
+.changeStatus { flex: 0 0 14px; font-weight: 600; font-size: 11px; text-align: center; color: #d7aa47; }
+.changeStatus[data-status="A"] { color: #49b477; }
+.changeStatus[data-status="D"] { color: #e56666; }
+.changeName { flex: 1; min-inline-size: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.changeCounts { flex: none; font-size: 12px; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.changeCounts small { color: inherit; }
+/* Structured diff viewer: files, hunks and numbered lines. */
+.patch { flex: 1; min-inline-size: 0; min-block-size: 0; overflow: auto; padding: 10px 12px 18px; font: inherit; }
+.patchNotice { margin: 0 0 8px; padding: 8px 10px; border: 1px solid var(--semantic-color-border-edge, #8883); border-radius: var(--forge-control-radius, 8px); background: var(--forge-raised, #8881); color: var(--semantic-color-text-secondary, inherit); font-size: .9em; white-space: pre-wrap; overflow-wrap: anywhere; }
+.patchNotice:first-child { margin-block-start: 10px; }
+.patchFile { overflow: hidden; margin-block-end: 12px; border: 1px solid var(--semantic-color-border-edge, #8883); border-radius: var(--forge-control-radius, 8px); background: var(--forge-workspace, transparent); }
+.patchFileHead { display: flex; align-items: center; gap: 7px; min-block-size: 34px; padding: 5px 10px; border-block-end: 1px solid var(--semantic-color-border-edge, #8883); background: var(--forge-raised, #8881); }
+.patchFileHead strong { flex: 1; min-inline-size: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 500; }
+.patchFileHead small { min-inline-size: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--semantic-color-text-secondary, inherit); }
+.patchStatus { display: inline-grid; place-items: center; flex: none; inline-size: 20px; block-size: 20px; border-radius: 6px; color: #d7aa47; background: color-mix(in srgb, currentColor 16%, transparent); font-size: 11px; font-weight: 600; }
+.patchStatus[data-status="A"] { color: #49b477; }
+.patchStatus[data-status="D"] { color: #e56666; }
+.patchStatus[data-status="R"] { color: #6e9bea; }
+.patchFileCounts { display: inline-flex; flex: none; gap: 6px; font-size: .9em; font-variant-numeric: tabular-nums; }
+.patchBinary { padding: 10px; color: var(--semantic-color-text-secondary, inherit); }
+.patchHunk + .patchHunk { border-block-start: 1px solid var(--semantic-color-border-edge, #8883); }
+.patchHunkHead { padding: 3px 6px 3px 10px; background: color-mix(in srgb, #5786dd 13%, transparent); color: var(--semantic-color-text-secondary, inherit); font: .85em ui-monospace, Consolas, monospace; }
+.patchRows { overflow: auto; scrollbar-width: thin; padding-block: 3px; }
+.patchRow { display: grid; grid-template-columns: 44px 44px 18px minmax(max-content, 1fr); align-items: stretch; min-inline-size: max-content; min-block-size: 23px; line-height: 23px; }
+.patchRow code { padding-inline: 4px 12px; font: 12.5px/23px ui-monospace, Consolas, "SFMono-Regular", monospace; white-space: pre; tab-size: 4; color: var(--semantic-color-text-primary, inherit); }
+.patchOld, .patchNew { padding-inline: 7px; text-align: end; color: var(--semantic-color-text-secondary, #888); font: 11.5px/23px ui-monospace, Consolas, monospace; opacity: .72; user-select: none; }
+.patchOld { border-inline-end: 1px solid color-mix(in srgb, currentColor 14%, transparent); }
+.patchSign { text-align: center; font: 12.5px/23px ui-monospace, Consolas, monospace; color: var(--semantic-color-text-secondary, #888); user-select: none; }
+.patchRow[data-kind="add"] { background: color-mix(in srgb, #2da961 18%, transparent); }
+.patchRow[data-kind="add"] .patchSign, .patchRow[data-kind="add"] code { color: var(--semantic-color-text-primary, #b9e6c8); }
+.patchRow[data-kind="remove"] { background: color-mix(in srgb, #db5959 18%, transparent); }
+.patchRow[data-kind="remove"] .patchSign, .patchRow[data-kind="remove"] code { color: var(--semantic-color-text-primary, #f0baba); }
+.patchRow[data-kind="note"] { color: var(--semantic-color-text-secondary, #888); font-style: italic; }
+.patchRow[data-kind="note"] code { color: inherit; font-style: italic; }
+/* Conversation-diff revert controls. */
+.diff > header .patchRevert { margin-inline-start: 4px; }
+.patchRevert { display: inline-flex; align-items: center; gap: 4px; flex: none; min-block-size: 24px; padding: 2px 8px; border: 1px solid var(--semantic-color-border-edge, #8883); border-radius: var(--forge-control-radius, 8px); background: transparent; color: inherit; font: inherit; font-size: .86em; cursor: pointer; white-space: nowrap; }
+.patchRevert:not(:disabled):hover { background: var(--semantic-color-background-fill-secondary-hover, var(--forge-selected, #8882)); }
+.patchRevert:disabled { opacity: .5; cursor: default; }
+.patchReverted { flex: none; padding: 1px 6px; border-radius: 6px; font-size: .85em; color: var(--semantic-color-text-secondary, inherit); background: var(--forge-raised, #8882); white-space: nowrap; }
+.patchFile[data-reverted] > .patchFileHead strong { opacity: .68; }
+.patchHunk[data-reverted] .patchRows { opacity: .52; }
+.patchHunkHead { display: flex; align-items: center; gap: 8px; overflow: hidden; }
+.patchHunkLabel { flex: 1; min-inline-size: 0; overflow: hidden; text-overflow: ellipsis; white-space: pre; }
+/* Chat summary revert buttons and hover card for partial hunk revert. */
+.changeRevertAll { display: inline-flex; align-items: center; gap: 4px; flex: none; min-block-size: 24px; padding: 2px 7px; border: 1px solid var(--semantic-color-border-edge, #8883); border-radius: var(--forge-control-radius, 8px); background: transparent; color: inherit; font: inherit; font-size: .86em; cursor: pointer; }
+.changeRevertAll:not(:disabled):hover, .changeFileRevert:not(:disabled):hover { background: var(--forge-selected, #8882); }
+.changeRevertAll:disabled, .changeFileRevert:disabled { opacity: .5; cursor: default; }
+.changeReverted, .changeFileReverted { flex: none; color: var(--semantic-color-text-secondary, inherit); font-size: .86em; }
+.changeFileRow { display: flex; align-items: center; gap: 3px; min-inline-size: 0; border-radius: var(--forge-control-radius, 8px); }
+.changeFileRow:hover { background: var(--forge-selected, #8882); }
+.changeFileRow .changeFile { flex: 1; min-inline-size: 0; }
+.changeFileRow .changeFile:hover { background: transparent; }
+.changeFileRevert { display: inline-flex; align-items: center; gap: 3px; flex: none; min-block-size: 22px; padding: 1px 5px; border: 0; border-radius: 6px; background: transparent; color: inherit; font: inherit; font-size: .82em; cursor: pointer; }
+.patchHunk { position: relative; }
+.hunkRevertCard { position: absolute; inset-block-start: 3px; inset-inline-end: 7px; z-index: 3; display: flex; padding: 3px; border: 1px solid var(--semantic-color-border-edge, #8883); border-radius: var(--forge-control-radius, 8px); background: var(--forge-raised, #242424); box-shadow: 0 4px 12px #0004; opacity: 0; visibility: hidden; translate: 0 2px; transition: opacity 120ms ease, translate 120ms ease; }
+.patchHunk:hover > .hunkRevertCard, .patchHunk:focus-within > .hunkRevertCard { opacity: 1; visibility: visible; translate: 0 0; }
+.hunkRevertCard .patchRevert { min-block-size: 22px; padding: 1px 8px; border: 0; }
+@media (hover: none) {
+  .hunkRevertCard { position: static; display: inline-flex; opacity: 1; visibility: visible; margin: 2px 7px; translate: 0 0; box-shadow: none; }
+}
+/* Diff undo controls are icon-only. Hunk undo appears in a small card beside the pointer. */
+.patchRevertIcon { display: inline-grid; place-items: center; flex: none; inline-size: 28px; block-size: 28px; padding: 0; border: 1px solid var(--semantic-color-border-edge, #8883); border-radius: var(--forge-control-radius, 8px); background: transparent; color: inherit; cursor: pointer; }
+.patchRevertIcon:not(:disabled):hover { background: var(--semantic-color-background-fill-secondary-hover, var(--forge-selected, #8882)); }
+.patchRevertIcon:disabled { opacity: .5; cursor: default; }
+.hunkRevertCard { position: fixed; inset: auto; z-index: 30; display: flex; padding: 3px; border: 1px solid var(--semantic-color-border-edge, #8883); border-radius: var(--forge-control-radius, 8px); background: var(--forge-raised, #242424); box-shadow: 0 4px 12px #0004; opacity: 1; visibility: visible; translate: none; transition: none; }
+.hunkRevertCard .patchRevertIcon { inline-size: 24px; block-size: 24px; border: 0; }
+/* Final placement: every code block shows its icon card at the same right-side, vertically centered spot. */
+.hunkRevertCard { position: absolute; inset-block-start: 50%; inset-inline-end: 10px; inset-block-end: auto; inset-inline-start: auto; z-index: 4; opacity: 0; visibility: hidden; translate: 0 -50%; transition: opacity 120ms ease; }
+.patchHunk:hover > .hunkRevertCard, .patchHunk:focus-within > .hunkRevertCard { opacity: 1; visibility: visible; }
+.changeFileRevert { inline-size: 24px; block-size: 24px; padding: 0; justify-content: center; border-radius: var(--forge-control-radius, 8px); }
+@media (hover: none) {
+  .hunkRevertCard { position: static; display: inline-flex; opacity: 1; visibility: visible; translate: none; margin: 2px 7px; }
+}
+.patchHunk:hover > .hunkRevertCard, .patchHunk:focus-within > .hunkRevertCard { translate: 0 -50%; }

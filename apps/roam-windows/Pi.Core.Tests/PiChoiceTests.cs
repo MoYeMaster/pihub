@@ -28,6 +28,17 @@ public sealed class PiChoiceTests
 	}
 
 	[TestMethod]
+	public void PiHubUsesRoamsDefaultNamedAndDirectoryTargets()
+	{
+		const string pis = @"C:\Users\anna\AppData\Local\Pi\pis";
+		Assert.AreEqual(new PiChoice.PiHub(new PiChoice.DefaultPi()), Of("--updated", "--pihub"));
+		Assert.AreEqual(@$"{pis}\default", Of("--pihub").DataDirectory(pis));
+		Assert.AreEqual(Of("--pi", "dev").DataDirectory(pis), Of("--pihub", "--pi", "dev").DataDirectory(pis));
+		Assert.AreEqual(Of("--dir", @"C:\Pis\dev").DataDirectory(pis), Of("--dir", @"C:\Pis\dev", "--pihub").DataDirectory(pis));
+		Assert.IsInstanceOfType<PiChoice.Refused>(Of("--pihub", "--pi", "dev", "--dir", @"C:\Pis\dev"));
+	}
+
+	[TestMethod]
 	public void OtherArgumentsAreLeftAlone()
 	{
 		Assert.AreEqual(new PiChoice.Named("dev"), Of("--updated", "--pi", "dev"), "Windows' own");
@@ -75,7 +86,11 @@ public sealed class PiChoiceTests
 	[TestMethod]
 	public void ItsArgumentsChooseTheSamePiAgain()
 	{
-		foreach (var choice in new[] { Of("--pi", "dev"), Of("--dir", @"C:\My Pis\dev"), Of("--dir", @"C:\"), Of() })
+		foreach (var choice in new[]
+		{
+			Of("--pi", "dev"), Of("--dir", @"C:\My Pis\dev"), Of("--dir", @"C:\"), Of(), Of("--pihub"),
+			Of("--pihub", "--pi", "dev"), Of("--pihub", "--dir", @"C:\My Pis\dev"),
+		})
 		{
 			var again = PiChoice.Of(["Pi.exe", "--updated", .. Split(choice.Arguments())], @"D:\Elsewhere");
 			Assert.AreEqual(choice, again, choice.Arguments());

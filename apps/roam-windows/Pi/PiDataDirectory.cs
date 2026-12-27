@@ -18,6 +18,15 @@ namespace Pi;
 /// <summary>A Pi's data directory as the app knows it.</summary>
 static unsafe partial class PiDataDirectory
 {
+	/// <summary>The named Pi data root, as the Windows Roam CLI reads LOCALAPPDATA.</summary>
+	public static string LocalPis()
+	{
+		string? local = Environment.GetEnvironmentVariable("LOCALAPPDATA");
+		if (local is null || !Path.IsPathFullyQualified(local))
+			local = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "AppData", "Local");
+		return Path.Combine(local, "Pi", "pis");
+	}
+
 	/// <summary>
 	/// The real path of <paramref name="directory"/>, else (no such directory yet) its full path; no trailing separator.
 	/// Throws when the directory is there but its real path cannot be read: another spelling would be another Pi.

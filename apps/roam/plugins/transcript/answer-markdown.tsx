@@ -30,9 +30,10 @@ import {
 	useCallback,
 	useSyncExternalStore,
 } from "react";
-import { type AnswerMentions, codeOf, KnownMentionsContext, runView } from "./answer-chips.tsx";
+import { type AnswerMentions, codeOf, KnownMentionsContext, PathChip, runView } from "./answer-chips.tsx";
 import styles from "./answer-markdown.module.css";
 import { NO_LABELS, runsOf } from "./answer-mentions.ts";
+import { useSessionSide } from "./contract.web.ts";
 import { ANSWER_TAGS } from "./rows.ts";
 
 /**
@@ -107,10 +108,23 @@ function AnswerHeading({ depth, children }: MarkdownHeadingProps) {
 	);
 }
 
-/** A web or mail address as Elanor's link; a local one (a path, a `#fragment`) as its words: no link to a file. */
+/** Web links keep Elanor's behavior. A host that handles local links can show them as file references. */
 function AnswerLink(props: MarkdownLinkProps) {
+	const side = useSessionSide();
+	const mentions = use(KnownMentionsContext);
 	const words = <InLinkWords value={true}>{props.children}</InLinkWords>;
-	return props.target.kind === "web" ? <ElanorLink {...props}>{words}</ElanorLink> : words;
+	if (props.target.kind === "web") return <ElanorLink {...props}>{words}</ElanorLink>;
+	if (side?.linkLocalFiles !== true || mentions === undefined) return words;
+	const target = props.target.raw.split(/[?#]/, 1)[0];
+	if (!target) return words;
+	let path: string;
+	try {
+		path = decodeURIComponent(target);
+	} catch {
+		return words;
+	}
+	const label = typeof props.children === "string" ? props.children : path;
+	return <PathChip path={path} label={label} where={mentions.where} written={words} />;
 }
 
 const ElanorLink = markdownComponents.link;

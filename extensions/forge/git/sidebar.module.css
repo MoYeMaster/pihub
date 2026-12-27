@@ -1,0 +1,309 @@
+.sidebar {
+	--git-text: var(--semantic-color-text-primary, var(--text, inherit));
+	--git-sub: var(--semantic-color-text-secondary, var(--sub, color-mix(in srgb, currentColor 66%, transparent)));
+	--git-border: var(--semantic-color-border-edge, var(--border, #8885));
+	--git-hover: var(--forge-selected, var(--raised, #8882));
+	--git-panel: var(--forge-panel, var(--strip, Canvas));
+	--git-input: var(--forge-workspace, var(--inner, transparent));
+	--git-accent: var(--accent, #287fa4);
+	display: flex;
+	flex: 1 1 auto;
+	flex-direction: column;
+	min-width: 0;
+	min-height: 0;
+	font-size: 13px;
+	color: var(--git-text);
+}
+.sidebar button,
+.sidebar input,
+.sidebar select {
+	box-sizing: border-box;
+	min-width: 0;
+	font: inherit;
+	color: inherit;
+}
+.sidebar button {
+	display: inline-flex;
+	align-items: center;
+	gap: 4px;
+	border: 0;
+	border-radius: 4px;
+	background: transparent;
+	padding: 0 4px;
+	cursor: pointer;
+}
+.sidebar button:not(:disabled):hover { background: var(--git-hover); }
+.sidebar :is(button, input, select):focus-visible {
+	outline: 1px solid var(--semantic-color-focus-ring, var(--git-accent));
+	outline-offset: -1px;
+}
+.sidebar :is(button, input, select):disabled { cursor: default; opacity: .5; }
+.icon { width: 14px; height: 14px; flex: none; }
+.sidebar .tool {
+	flex: 0 0 21px;
+	width: 21px;
+	height: 22px;
+	justify-content: center;
+	padding: 2px;
+}
+.titleRow, .heading, .groupHeading, .repoRow, .fileRow, .formRow {
+	display: flex;
+	align-items: center;
+	min-width: 0;
+	gap: 3px;
+}
+.titleRow {
+	position: relative;
+	flex: none;
+	height: 34px;
+	padding: 0 6px 0 12px;
+	font-size: 12px;
+	font-weight: 500;
+}
+.fill, .fileLabel {
+	flex: 1;
+	min-width: 0;
+	white-space: nowrap;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	text-align: left;
+}
+.viewMenu {
+	position: absolute;
+	right: 5px;
+	top: 31px;
+	z-index: 5;
+	width: 126px;
+	padding: 4px;
+	background: var(--git-panel);
+	border: 1px solid var(--git-border);
+	border-radius: 6px;
+	box-shadow: 0 4px 14px #0004;
+}
+.viewMenu button { width: 100%; height: 25px; }
+.mark { width: 15px; height: 15px; }
+.stack, .part, .partBody {
+	display: flex;
+	flex-direction: column;
+	min-height: 0;
+	min-width: 0;
+}
+.stack { flex: 1; overflow: auto; scrollbar-width: thin; }
+.part { flex: 1; }
+.partBody { flex: 1; }
+.partBody[hidden] { display: none; }
+.repoPart { flex: 0 0 auto; }
+.changesPart { flex-grow: 1.5; min-height: 85px; }
+.timelinePart { min-height: 50px; }
+.part.folded { flex: 0 0 auto; min-height: 0; }
+.heading {
+	flex: 0 0 24px;
+	height: 24px;
+	padding: 0 5px;
+	font-weight: 600;
+	font-size: 12px;
+}
+.groupHeading {
+	height: 22px;
+	font-size: 12px;
+	padding: 0 5px;
+}
+.sidebar .toggle {
+	flex: 1;
+	height: 22px;
+	justify-content: flex-start;
+	padding: 0 2px;
+	white-space: nowrap;
+	overflow: hidden;
+}
+.repoRow {
+	flex: 0 0 24px;
+	padding: 0 5px 0 22px;
+	font-size: 12px;
+}
+.branch { display: flex; align-items: center; gap: 2px; min-width: 38px; max-width: 45%; }
+.sidebar .branch select {
+	width: 100%;
+	min-height: 22px;
+	text-overflow: ellipsis;
+	padding: 0 1px;
+	border: 0;
+	background: transparent;
+}
+.sidebar .branch select:disabled { opacity: 1; }
+.sidebar option { background: var(--git-panel); color: inherit; }
+.repoOptions, .commitForm, .init { display: grid; gap: 6px; margin: 5px 7px; }
+.repoOptions { padding: 5px; border: 1px solid var(--git-border); border-radius: 4px; }
+.formRow > :is(input, select) { flex: 1; width: 0; }
+.remoteForm { display: grid; gap: 4px; }
+.remoteForm > input { width: 100%; }
+.remoteLabel { color: var(--git-sub); font-size: 12px; }
+.sidebar :is(input, .formRow select) {
+	height: 26px;
+	border: 1px solid var(--git-border);
+	border-radius: 4px;
+	background: var(--git-input);
+	padding: 2px 5px;
+}
+.sidebar .formRow button {
+	height: 26px;
+	padding: 2px 5px;
+	border: 1px solid var(--git-border);
+	white-space: nowrap;
+	font-size: 12px;
+}
+.sidebar .primary {
+	justify-content: center;
+	height: 26px;
+	color: white;
+	background: var(--git-accent);
+}
+.sidebar .primary:not(:disabled):hover { background: var(--git-accent); filter: brightness(1.1); }
+.entries { flex: 1; min-height: 0; min-width: 0; overflow: auto; scrollbar-width: thin; }
+.count {
+	min-width: 19px;
+	padding: 0 3px;
+	text-align: center;
+	border-radius: 10px;
+	font-size: 11px;
+	font-weight: 600;
+	line-height: 17px;
+	background: #287fa4;
+	color: white;
+}
+.fileRow {
+	height: 22px;
+	position: relative;
+	padding: 0 5px 0 20px;
+	border-radius: 4px;
+}
+.fileRow:is(:hover, :focus-within) { background: var(--git-hover); }
+.sidebar .file {
+	width: 100%;
+	flex: 1;
+	height: 22px;
+	justify-content: flex-start;
+	padding: 0 1px;
+	overflow: hidden;
+}
+.fileLabel small { padding-left: 5px; color: var(--git-sub); font-size: 11px; }
+.file .icon { color: var(--git-sub); }
+.deleted { text-decoration: underline; }
+.code { flex: 0 0 14px; font-size: 11px; text-align: center; color: #d7ab6a; }
+.code:is([data-change="A"], [data-change="U"]) { color: #60af83; }
+.code[data-change="D"] { color: #db716c; }
+.rowTools {
+	position: absolute;
+	right: 22px;
+	z-index: 1;
+	display: flex;
+	visibility: hidden;
+	background: var(--git-hover);
+	border-radius: 4px;
+}
+.fileRow:is(:hover, :focus-within) .rowTools { visibility: visible; }
+@media (hover: none) {
+	.rowTools { position: static; visibility: visible; background: none; }
+}
+.sidebar .graphRow {
+	width: 100%;
+	height: 26px;
+	justify-content: flex-start;
+	padding: 0 5px;
+	font-size: 12px;
+	white-space: nowrap;
+	overflow: hidden;
+}
+.lanes { display: block; flex: none; }
+.ref {
+	max-width: 28%;
+	min-width: 0;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	padding: 1px 3px;
+	border-radius: 3px;
+	background: color-mix(in srgb, var(--git-accent) 18%, transparent);
+	font-size: 10px;
+}
+.hash { flex: none; font: 10px Consolas, monospace; color: var(--git-sub); }
+.hint, .error { margin: 5px 7px; overflow-wrap: anywhere; font-size: 12px; color: var(--git-sub); }
+.init .hint, .repoOptions .hint { margin: 0; }
+.error { color: var(--semantic-color-text-danger, var(--semantic-color-text-negative, var(--danger, #d06965))); }
+.partBody { overflow: auto; }
+.divider { flex: 0 0 4px; cursor: ns-resize; touch-action: none; }
+.divider:is(:hover, :focus-visible) { background: var(--git-accent); outline: none; }
+.author { color: var(--git-sub); }
+/* Match the surrounding Forge sidebar controls and file tree typography. */
+.sidebar { font: inherit; font-size: inherit; line-height: inherit; }
+.sidebar button { gap: 6px; border-radius: var(--forge-control-radius, 8px); padding: 3px 6px; }
+.sidebar .tool { flex: 0 0 24px; width: 24px; height: 24px; padding: 4px; border-radius: var(--forge-control-radius, 8px); }
+.sidebar .tool .icon { width: 16px; height: 16px; }
+.titleRow { height: 34px; padding: 0 5px 0 10px; gap: 5px; font-size: inherit; font-weight: 500; }
+.heading { flex: 0 0 30px; height: 30px; padding: 0 5px; gap: 4px; font-size: inherit; font-weight: 500; }
+.groupHeading { height: 28px; padding: 0 5px; gap: 4px; font-size: inherit; font-weight: 500; }
+.sidebar .toggle { height: 28px; padding: 3px 5px; gap: 6px; border-radius: var(--forge-control-radius, 8px); }
+.repoRow { flex: 0 0 32px; padding: 0 5px 0 20px; gap: 6px; font-size: inherit; }
+.sidebar .branch select { min-height: 24px; }
+.repoOptions { gap: 7px; margin: 5px 8px; padding: 7px; border-radius: var(--forge-control-radius, 8px); }
+.commitForm, .init { gap: 7px; margin: 6px 8px; }
+.sidebar :is(input, .formRow select) { height: 28px; padding: 3px 7px; border-radius: var(--forge-control-radius, 8px); }
+.sidebar :is(input, select):focus { border-color: var(--semantic-color-focus-ring, var(--git-accent)); outline: 1px solid var(--semantic-color-focus-ring, var(--git-accent)); outline-offset: -1px; }
+.sidebar .formRow { gap: 5px; }
+.sidebar .formRow button { height: 28px; padding: 3px 7px; font-size: inherit; }
+.remoteLabel { font-size: inherit; }
+.sidebar .primary { height: 28px; font-weight: 500; border-radius: var(--forge-control-radius, 8px); }
+.fileRow { height: 28px; padding: 0 5px 0 20px; gap: 4px; }
+.sidebar .file { height: 28px; gap: 6px; padding: 0 4px; }
+.fileLabel small { font-size: 0.9em; padding-left: 6px; }
+.code { flex-basis: 16px; font-size: 12px; font-weight: 500; }
+.count { min-width: 21px; padding: 0 5px; line-height: 18px; font-size: 11px; font-weight: 500; background: var(--forge-raised); color: var(--git-sub); }
+.sidebar .graphRow { height: 30px; border-radius: var(--forge-control-radius, 8px); font-size: inherit; }
+.hash { font: 11px ui-monospace, Consolas, monospace; }
+.hint, .error { margin: 6px 10px; font-size: inherit; line-height: 1.45; }
+.viewMenu { top: 33px; width: 140px; padding: 5px; border-radius: var(--forge-control-radius, 8px); background: var(--forge-raised); }
+.viewMenu button { height: 28px; }
+.mark { width: 16px; height: 16px; }
+.fileRow { height: 30px; border-radius: var(--forge-control-radius, 8px); }
+.sidebar .file { height: 30px; }
+.commitForm.commitInline { position: relative; display: flex; align-items: center; gap: 0; }
+.commitInline > input { flex: 1; width: 100%; padding-inline-end: 36px; }
+.sidebar .commitInline > .commitButton { position: absolute; inset-inline-end: 3px; inset-block-start: 3px; width: 28px; height: 22px; padding: 0; justify-content: center; border-radius: calc(var(--forge-control-radius, 8px) - 2px); }
+/* Typographic hierarchy: panel title > sections > repository / groups > file names > metadata. */
+.sidebar { font-size: 13px; line-height: 1.4; }
+.titleRow { font-size: 16px; font-weight: 600; }
+.heading { font-size: 14px; font-weight: 600; }
+.groupHeading { font-size: 12px; font-weight: 600; color: var(--git-sub); }
+.sidebar .groupHeading .toggle { font-weight: 600; }
+.repoRow { font-size: 14px; font-weight: 500; }
+.repoRow .fill { font-weight: 500; }
+.sidebar .branch select { font-size: 12.5px; }
+.sidebar .fileRow { font-size: 13px; }
+.sidebar .fileLabel { font-size: 13px; font-weight: 400; }
+.fileLabel small { font-size: 11px; }
+.code { font-size: 12px; font-weight: 600; }
+.sidebar .graphRow { font-size: 13px; }
+.author { font-size: 11.5px; }
+.hash { font-size: 11px; }
+.ref { font-size: 10px; }
+.hint, .error { font-size: 12px; }
+.remoteLabel { font-size: 12px; }
+.sidebar :is(input, .formRow select) { font-size: 13px; }
+.sidebar .formRow button { font-size: 12.5px; }
+.sidebar .primary { font-size: 13px; }
+.count { font-size: 11px; }
+.sidebar option { font-size: 13px; }
+/* A collapsed trailing section stays docked to the bottom when the section above grows. */
+.stack > .part.folded:last-child { margin-block-start: auto; }
+/* A resize divider only belongs between two open sections, never above a folded trailing section. */
+.stack > .part > .divider { display: none; }
+.stack > .part:has(~ .part:not(.folded)) > .divider { display: block; }
+/* All three sections dock to the bottom when folded; open sections keep their DOM order above. */
+.stack { justify-content: flex-end; }
+.stack > .part { order: 0; }
+.stack > .part.folded { order: 1; flex: 0 0 auto; margin-block-start: 0; }
+/* Keep the fixed order 存储库 → 更改 → 时间线. Only the last visible section may absorb trailing space / dock to the bottom. */
+.stack { justify-content: flex-start; }
+.stack > .part { order: 0; }
+.stack > .part.folded { order: 0; flex: 0 0 auto; margin-block-start: 0; }
+.stack > .part:last-child.folded { margin-block-start: auto; }
+.stack > .part:last-child:not(.folded) { flex-grow: 1; }

@@ -20,7 +20,8 @@ export async function discoverOneRepository(
 ): Promise<Discovery> {
 	const root = await mkdtemp(join(tmpdir(), "pi-roam-repository-"));
 	try {
-		await symlink(dir, join(root, name), "dir");
+		// Like source publication, discovery must also work without Windows symlink privileges.
+		await symlink(dir, join(root, name), process.platform === "win32" ? "junction" : "dir");
 		return await discoverPlugins([root], { kinds }, context);
 	} finally {
 		await rm(root, { recursive: true, force: true });

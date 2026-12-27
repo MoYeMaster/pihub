@@ -35,11 +35,15 @@ public abstract partial record PiChoice
 	/// <summary>The Pi kept in the directory <paramref name="Path"/>, a full path: <c>--dir &lt;path&gt;</c>.</summary>
 	public sealed record InDirectory(string Path) : PiChoice;
 
-	/// <summary>A command line pi-roam would refuse, and why, as a sentence a person reads.</summary>
+	/// <summary>The opt-in PiHub desktop controller for the same target the Roam CLI would open.</summary>
+	public sealed record PiHub(PiChoice Target) : PiChoice;
+
+	/// <summary>A refused command line, and why, as a sentence a person reads.</summary>
 	public sealed record Refused(string Reason) : PiChoice;
 
 	/// <summary>How to name a Pi on the command line of the app, <paramref name="variant"/>, after a refusal.</summary>
-	public static string Usage(AppVariant variant) => $"Start {variant.DisplayName} with --pi <name> or --dir <path>.";
+	public static string Usage(AppVariant variant) =>
+		$"Start {variant.DisplayName} with --pi <name> or --dir <path>. Add --pihub for desktop process controls.";
 
 	/// <summary>
 	/// The Pi the command line <paramref name="arguments"/> (the program first, as <c>Environment.GetCommandLineArgs</c>
@@ -49,21 +53,22 @@ public abstract partial record PiChoice
 	{
 		var pi = Repeatable("--pi");
 		var dir = Repeatable("--dir");
+		var hub = new Option<bool>("--pihub") { Arity = ArgumentArity.Zero };
 		pi.Validators.Add(result => Check(result, name => IsPiName(name) ? null : $"No Pi can be named {name}."));
 		dir.Validators.Add(result => Check(result, _ => null));
-		var command = new Command("Pi") { Options = { pi, dir }, TreatUnmatchedTokensAsErrors = false };
+		var command = new Command("Pi") { Options = { pi, dir, hub }, TreatUnmatchedTokensAsErrors = false };
 		command.Validators.Add(result =>
 		{
 			if (result.GetResult(pi) is not null && result.GetResult(dir) is not null)
 				result.AddError("--pi and --dir can't be given together.");
 		});
 		var parsed = command.Parse([.. arguments.Skip(1)], new ParserConfiguration { ResponseFileTokenReplacer = null });
-		// Every error is a validator's own: the arity takes any count, unknown tokens and response files are off.
 		if (parsed.Errors.Count > 0) return new Refused(parsed.Errors[0].Message);
-		if (parsed.GetValue(pi) is [.., var name]) return new Named(name);
-		if (parsed.GetValue(dir) is not [.., var directory]) return new DefaultPi();
-		return new InDirectory(
-			System.IO.Path.GetFullPath(Environment.ExpandEnvironmentVariables(directory), workingDirectory));
+		PiChoice target = parsed.GetValue(pi) is [.., var name] ? new Named(name)
+			: parsed.GetValue(dir) is [.., var directory] ? new InDirectory(
+				System.IO.Path.GetFullPath(Environment.ExpandEnvironmentVariables(directory), workingDirectory))
+			: new DefaultPi();
+		return parsed.GetValue(hub) ? new PiHub(target) : target;
 	}
 
 	/// <summary>
@@ -98,6 +103,7 @@ public abstract partial record PiChoice
 	{
 		Named named => System.IO.Path.Combine(pis, named.Name),
 		InDirectory directory => directory.Path,
+		PiHub hub => hub.Target.DataDirectory(pis) ?? System.IO.Path.Combine(pis, "default"),
 		_ => null,
 	};
 
@@ -108,7 +114,9 @@ public abstract partial record PiChoice
 	public string Arguments() => this switch
 	{
 		Named named => "--pi " + named.Name,
-		InDirectory directory => "--dir " + Quoted(directory.Path),
+		InDirectory directory => "--dir " + QuotePath(directory.Path),
+		PiHub { Target: DefaultPi } => "--pihub",
+		PiHub hub => "--pihub " + hub.Target.Arguments(),
 		_ => "",
 	};
 
@@ -116,7 +124,7 @@ public abstract partial record PiChoice
 	/// <paramref name="path"/> in double quotes, its trailing backslashes doubled, so the closing quote stays one
 	/// (<c>"C:\\"</c> for <c>C:\</c>): a Windows path holds no double quote.
 	/// </summary>
-	static string Quoted(string path)
+	public static string QuotePath(string path)
 	{
 		int trailing = path.Length - path.TrimEnd('\\').Length;
 		return "\"" + path + new string('\\', trailing) + "\"";

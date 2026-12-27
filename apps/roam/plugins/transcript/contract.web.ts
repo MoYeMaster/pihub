@@ -1074,6 +1074,8 @@ export type SessionSide = {
 	 * marker: a run's line is pressed only where this area's steps view shows it).
 	 */
 	readonly area: string;
+	/** The host supports opening Markdown links to local paths as session file references. */
+	readonly linkLocalFiles?: true;
 	open<V>(entry: SidePartToken<V>, value?: V, options?: SideOpenOptions): void;
 	open(thing: ThingId, options?: SideOpenOptions): void;
 };

@@ -5,6 +5,7 @@
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
     <IsPackable>false</IsPackable>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
   </PropertyGroup>
   <ItemGroup>
@@ -12,6 +13,8 @@
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="..\Pi.Core\Pi.Core.csproj" />
+    <!-- Run the real job and pipe code without starting a window; requires an explicit Roam runtime. -->
+    <Compile Include="..\Pi\PiJob.cs;..\Pi\PiDataDirectory.cs;..\Pi\PiHubServer.cs" Link="%(Filename)%(Extension)" />
   </ItemGroup>
   <!-- The host bridge's shared conformance cases (ERNDL-1474, section 8), from the page side's fixture as it is
        (tools/vm sync copies it into the VM beside the app's folder: a new file is named there too, as is Pi.csproj's

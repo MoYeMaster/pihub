@@ -1,0 +1,29 @@
+/* Cross-plugin Forge UI selectors owned by the Git adapter. */
+.forge-ui-file-line > [data-git-mark] {
+  position: absolute;
+  inset-inline-end: calc(var(--forge-file-reference-end) + 8px);
+  inset-block-start: 50%;
+  translate: 0 -50%;
+  margin-inline: 0;
+  pointer-events: none;
+}
+@media (hover: hover) and (pointer: fine) {
+  .forge-ui-file-line:is(:hover, :focus-within, :has(.forge-ui-file-more[data-popup-open])) > [data-git-mark] {
+    visibility: hidden;
+  }
+}
+/* On touch the @ button remains visible, so the badge keeps a separate slot. */
+@media not all and (hover: hover) and (pointer: fine) {
+  .forge-ui-file-line:has(> [data-git-mark]) > .forge-ui-file-row { padding-inline-end: 72px; }
+  .forge-ui-file-line > [data-git-mark] { inset-inline-end: 62px; }
+  .forge-ui-file-line:has(> [data-git-mark]) > [data-forge-file-header] { padding-inline-end: 90px; }
+  .forge-ui-file-line:has(> [data-forge-file-header]) > [data-git-mark] { inset-inline-end: 77px; }
+}
+.forge-ui-rail-pane-body > [data-forge-sidebar-section="forge.git.sidebar"]:not([hidden]) { block-size: 100%; }
+
+/* A finished turn reads: answer body, file summary, message footer, token settlement. Portals may arrive in any order. */
+[data-transcript-answer="final"]:has(> [data-forge-change-summary]) { display: flex; flex-direction: column; }
+[data-transcript-answer="final"]:has(> [data-forge-change-summary]) > * { order: 0; }
+[data-transcript-answer="final"] > [data-forge-change-summary] { order: 1; }
+[data-transcript-answer="final"] > [data-transcript-answer-foot] { order: 2; }
+[data-transcript-answer="final"]:has(> [data-forge-change-summary]) > .forge-ui-message-tokens { order: 3; }

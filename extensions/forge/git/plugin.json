@@ -1,0 +1,11 @@
+{
+  "name": "forge.git",
+  "title": "Git 管理",
+  "description": "Git 管理 · 使用项目的 Machine 和工作目录",
+  "version": "0.1.0",
+  "requires": [
+    "pi.sessions",
+    "pi.environments",
+    "pi.files"
+  ]
+}

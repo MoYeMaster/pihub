@@ -1,0 +1,562 @@
+import { Tooltip } from "@earendil-works/elanor-react";
+import { type SessionId, pathBelow } from "@earendil-works/pi-roam/v1";
+import { INPUT_ENTRY } from "@earendil-works/pi-roam/v1/harness";
+import { AgentConversation, ChatEntry } from "@earendil-works/pi-roam/v1/sessions";
+import type { MachineId } from "@earendil-works/pi-roam/v1/environments";
+import { type ConversationView, type EntryRecord, CheckIcon, ErrorLine, KeyboardArrowDownIcon, Menu, RefreshIcon, createPortal, plugin, useAction, useHeld, usePageSlot } from "@earendil-works/pi-roam/v1/web";
+import { useMainConversation } from "@earendil-works/pi-roam/v1/web/sessions";
+import { useNearestDefaults } from "@earendil-works/pi-roam/v1/web/sessions";
+import { type ReactElement, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { ProjectGit } from "./contract.ts";
+import type { GitDiff, ProjectFileTarget, ProjectScope, SidebarProps } from "./ui-contract.ts";
+import "./dock.css";
+import { GitSidebarPanel } from "./sidebar.tsx";
+import { parsePatch, type PatchFile, type PatchHunk } from "./patch.ts";
+import { gitMarks, markOf, type GitRow } from "./status.ts";
+type Call = (op: string, path?: string, text?: string, version?: string, mutate?: boolean) => Promise<any>;
+import css from "./dock.module.css";
+
+type Location = { machine: MachineId; folder: string };
+type Snapshot = { root: string; parentRoot?: string; empty?: boolean; head?: string; branch?: string; token?: string; writable: boolean;
+	branches?: string[]; files?: GitRow[]; ignored?: string[] };
+type Repo = Snapshot & Location;
+const app = plugin("forge.git");
+const maps = new WeakMap<Repo, ReturnType<typeof gitMarks>>();
+function marksOf(repo: Repo) {
+	const cached = maps.get(repo);
+	if (cached) return cached;
+	const marks = gitMarks(repo.files ?? [], repo.ignored ?? []);
+	maps.set(repo, marks);
+	return marks;
+}
+const State = app.pageSlot("dock-snapshot", { initial: null as Repo | null });
+const Changed = app.pageSlot("dock-revision", { initial: 0 as number });
+const withinRepo = (repo: Location & { root?: string }, path: string) =>
+	(repo.root && pathBelow(repo.root, path) || pathBelow(repo.folder, path))?.join("/");
+
+function useLocation(workspace: ProjectScope["workspace"]) {
+	const defaults = useNearestDefaults(workspace);
+	const location = defaults.kind === "ready" ? defaults.defaults?.location : undefined;
+	return { defaults, location: location?.kind === "folder" ? location.location : undefined };
+}
+
+function useGit(workspace: ProjectScope["workspace"], location?: Location) {
+	const held = useHeld(ProjectGit, location ? { workspace, machine: location.machine, folder: location.folder } : undefined, [] as const);
+	const plain = held.kind === "ready" ? held.held.plain : undefined;
+	const { run, overlap, pending, error } = useAction(held.kind === "ready" ? held.held : undefined);
+	const [revision, change] = usePageSlot(Changed, workspace);
+	const call: Call = useCallback(async (op, path = "", text = "", version = "", mutate = false) => {
+		if (!plain) return;
+		const input = { op, path, text, version };
+		const result = mutate ? await run((ctx) => plain.apply(input, ctx)) : await overlap((ctx) => plain.query(input, ctx));
+		if (result.kind !== "done") return;
+		if (mutate) change((n) => n + 1);
+		return JSON.parse(result.value);
+	}, [plain, run, overlap, change]);
+	const talk: Call = useCallback(async (op, path = "", text = "", version = "", mutate = false) => {
+		if (!plain) return;
+		const input = { op, path, text, version };
+		const result = await overlap((ctx) => mutate ? plain.apply(input, ctx) : plain.query(input, ctx));
+		if (result.kind === "done") return JSON.parse(result.value);
+	}, [plain, overlap]);
+	const bump = useCallback(() => change((n) => n + 1), [change]);
+	return { call, talk, bump, pending, error, held, revision, ready: !!plain };
+}
+
+export function Watch({ workspace }: ProjectScope) {
+	const { location } = useLocation(workspace);
+	const [repo, save] = usePageSlot(State, workspace);
+	const { call, ready, revision } = useGit(workspace, location);
+	const machine = location?.machine;
+	const folder = location?.folder;
+	useEffect(() => () => save(null), [machine, folder, save]);
+	useEffect(() => {
+		if (!ready || !machine || !folder) return;
+		let dead = false;
+		let active = false;
+		async function refresh() {
+			if (dead || active || document.hidden) return;
+			active = true;
+			try {
+				const snapshot: Snapshot | undefined = await call("snapshot");
+				if (dead) return;
+				save(snapshot ? { ...snapshot, machine: machine!, folder: folder! } : null);
+			} finally { active = false; }
+		}
+		void refresh();
+		const timer = setInterval(() => void refresh(), 6000);
+		document.addEventListener("visibilitychange", refresh);
+		return () => {
+			dead = true;
+			clearInterval(timer);
+			document.removeEventListener("visibilitychange", refresh);
+		};
+	}, [call, ready, revision, machine, folder, save]);
+	useEffect(() => { if (!ready && repo) save(null); }, [ready, repo, save]);
+	return null;
+}
+
+export function BranchIcon() {
+	return <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.25" aria-hidden="true">
+		<circle cx="4.5" cy="3.1" r="1.6" /><circle cx="4.5" cy="12.8" r="1.6" /><circle cx="11.5" cy="4.5" r="1.6" />
+		<path d="M4.5 4.7v6.5m0-1.4c0-3.3 7-.6 7-3.7" />
+	</svg>;
+}
+
+export function Branch({ workspace, openSettings }: ProjectScope & { openSettings: () => void }) {
+	const [repo] = usePageSlot(State, workspace);
+	const [failure, setFailure] = useState<string>();
+	const git = useGit(workspace, repo ?? undefined);
+	if (!repo) return null;
+	const uninitialized = !!repo.empty;
+	const branchName = repo.branch || `分离 HEAD${repo.head ? ` · ${repo.head.slice(0, 8)}` : ""}`;
+	const name = uninitialized ? "未初始化 Git" : branchName;
+	const run = (op: "init" | "switch", branch = "") => {
+		setFailure(undefined);
+		void git.call(op, branch, "", repo.token, true).then((result) => {
+			if (!result) setFailure(op === "init" ? "初始化 Git 仓库失败" : "分支切换失败");
+		});
+	};
+	const dirty = !!repo.files?.length;
+	const reason = !repo.writable ? "需要项目 Editor 权限" : dirty ? "切换前请提交或清理工作区更改" : "";
+	return <>
+		<Menu.Root>
+			<Menu.Trigger className={`forge-ui-project-trigger ${css.branch}`}
+				aria-label={repo.parentRoot ? `上级 Git 仓库：${name}` : uninitialized ? name : `切换 Git 分支：${name}`}
+				title={repo.parentRoot ? `${name} · ${repo.parentRoot}` : name}>
+				<BranchIcon /><span>{name}</span><KeyboardArrowDownIcon />
+			</Menu.Trigger>
+			<Menu.Portal><Menu.Positioner sideOffset={6} align="start"><Menu.Popup className="forge-ui-popup">
+				{!repo.parentRoot && reason && <Menu.Item disabled>{reason}</Menu.Item>}
+				{repo.parentRoot ? <><div className={css.parentMenu}>
+					<strong>当前目录属于上级 Git 仓库</strong>
+					<span>{repo.parentRoot}</span>
+					<span>在「项目设置」中将目录改为仓库根目录后，即可切换分支及管理更改。</span>
+				</div><Menu.Item onClick={openSettings}>打开项目设置…</Menu.Item></> : uninitialized ? <Menu.Item icon={<BranchIcon />} disabled={!repo.writable || git.pending || !git.ready}
+					onClick={() => {
+						if (window.confirm(`在 ${repo.root} 初始化 Git 仓库？不会自动暂存或提交文件。`)) run("init");
+					}}>初始化 Git 仓库…</Menu.Item> : <>
+					{!repo.branches?.length && <Menu.Item disabled>首次提交后可切换分支</Menu.Item>}
+					{repo.branches?.map((branch) => <Menu.Item key={branch}
+						disabled={!!reason || git.pending || !git.ready || branch === repo.branch}
+						icon={branch === repo.branch ? <CheckIcon /> : <BranchIcon />}
+						onClick={() => run("switch", branch)}>{branch}</Menu.Item>)}
+				</>}
+			</Menu.Popup></Menu.Positioner></Menu.Portal>
+		</Menu.Root>
+		{failure && <span className={css.branchError} role="alert"><ErrorLine text={git.error ?? failure} /></span>}
+	</>;
+}
+
+const labels = { added: "Git：新增", deleted: "Git：删除", modified: "Git：修改", ignored: "Git：忽略" };
+export function Badge({ workspace, machine, path }: ProjectFileTarget & { folder: boolean }) {
+	const [repo] = usePageSlot(State, workspace);
+	const relative = repo?.machine === machine ? withinRepo(repo, path) : undefined;
+	const mark = relative && repo ? markOf(marksOf(repo), relative) : undefined;
+	return mark ? <span className={css.badge} data-git-mark={mark} title={labels[mark]} aria-label={labels[mark]} role="img" /> : null;
+}
+
+export function Sync({ workspace, refresh }: ProjectScope & { refresh: () => void }) {
+	const [repo] = usePageSlot(State, workspace);
+	const [revision] = usePageSlot(Changed, workspace);
+	const stamp = JSON.stringify([repo?.root, repo?.head, repo?.branch, revision]);
+	const previous = useRef(stamp);
+	useEffect(() => {
+		if (previous.current !== stamp) { previous.current = stamp; refresh(); }
+	}, [stamp, refresh]);
+	return null;
+}
+
+function DiffIcon() {
+	return <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.3" aria-hidden="true">
+		<path d="M6.4 2.5h-3v11h3m3.2-11h3v11h-3M7 6h2m-1-1v2m-1 3h2" />
+	</svg>;
+}
+
+export function Toggle({ workspace, machine, path, active, toggle }: ProjectFileTarget & { active: boolean; toggle: () => void }) {
+	const [repo] = usePageSlot(State, workspace);
+	if (!active && (!repo || repo.empty || repo.parentRoot || repo.machine !== machine || !withinRepo(repo, path))) return null;
+	const label = active ? "返回文件视图" : "查看 Git Diff";
+	return <Tooltip.Root><Tooltip.Trigger render={<button type="button" className="forge-ui-icon" aria-label={label}
+		aria-pressed={active} onClick={toggle}><DiffIcon /></button>} />
+		<Tooltip.Portal><Tooltip.Positioner><Tooltip.Popup data-forge-tooltip="">{label}</Tooltip.Popup></Tooltip.Positioner></Tooltip.Portal>
+	</Tooltip.Root>;
+}
+
+export function Diff(props: ProjectFileTarget | (ProjectScope & { change: GitDiff })) {
+	const { workspace } = props;
+	const { location } = useLocation(workspace);
+	const [repo] = usePageSlot(State, workspace);
+	const git = useGit(workspace, location);
+	const [output, setOutput] = useState<string>();
+	const [refresh, reload] = useState(0);
+	const change = "change" in props ? props.change : undefined;
+	const path = "path" in props && location?.machine === props.machine && location
+		? withinRepo(location, props.path) ?? (repo?.folder === location.folder ? withinRepo(repo, props.path) : undefined)
+		: change?.path;
+	const mode = change?.mode;
+	const op = !mode ? "file-diff" : mode === "show" ? "show" : mode.startsWith("all-") ? "diff-all" : "diff";
+	const text = mode?.replace(/^all-/, "") ?? "";
+	const { call, ready, revision } = git;
+	const token = repo?.token;
+	useEffect(() => {
+		setOutput(undefined);
+		if (!ready || path === undefined) return;
+		let live = true;
+		void call(op, path, text).then((result) => { if (live && result) setOutput(result.output); });
+		return () => { live = false; };
+	}, [call, ready, path, op, text, token, revision, refresh]);
+	return <section className={css.diff} aria-label="Git Diff">
+		<header><strong>Git Diff</strong><span title={path}>{path}</span>
+			<button type="button" className="forge-ui-icon" aria-label="刷新 Diff" title="刷新 Diff" disabled={!ready || git.pending}
+				onClick={() => reload((n) => n + 1)}><RefreshIcon /></button></header>
+		<ErrorLine text={git.error} />
+		{(!location || git.held.kind === "unavailable" || path === undefined) ? <p>当前文件没有可用的项目 Git 视图。</p>
+			: git.held.kind === "failed" ? <ErrorLine text={git.held.error} />
+			: output === undefined ? !git.error && <p>正在读取差异…</p>
+			: !output ? <p>没有可显示的文本差异。</p>
+			: <FormattedPatch output={output} />}
+	</section>;
+}
+
+function IconTip({ label, children }: { label: string; children: ReactElement }) {
+	return <Tooltip.Root><Tooltip.Trigger render={children} /><Tooltip.Portal><Tooltip.Positioner>
+		<Tooltip.Popup data-forge-tooltip="">{label}</Tooltip.Popup>
+	</Tooltip.Positioner></Tooltip.Portal></Tooltip.Root>;
+}
+function UndoIcon() {
+	return <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinejoin="round" aria-hidden="true">
+		<path d="M6 3 2.6 6.2 6 9.4M3.2 6.2h5.3a4.3 4.3 0 1 1 0 8.6H6" />
+	</svg>;
+}
+type DialogueReverts = { all?: boolean; files?: string[]; hunks?: string[] };
+type PatchRevertActions = {
+	pending?: boolean;
+	reverts?: DialogueReverts;
+	onFile?: (path: string) => void;
+	onHunk?: (path: string, index: number) => void;
+};
+function PatchFileView({ file, actions }: { file: PatchFile; actions?: PatchRevertActions }) {
+	const fileReverted = !!(actions?.reverts?.all || actions?.reverts?.files?.includes(file.path));
+	return <section className={css.patchFile} data-status={file.status} data-reverted={fileReverted || undefined}>
+		<header className={css.patchFileHead}>
+			<span className={css.patchStatus} data-status={file.status}>{file.status}</span>
+			<strong title={file.path}>{file.path}</strong>
+			{file.status === "R" && file.oldPath && <small title={file.oldPath}>来自 {file.oldPath}</small>}
+			<span className={css.patchFileCounts}>
+				{file.binary ? <small>二进制</small> : <><span className={css.changeAdded}>+{count.format(file.additions)}</span><span className={css.changeRemoved}>-{count.format(file.deletions)}</span></>}
+			</span>
+			{actions?.onFile && (fileReverted
+				? <span className={css.patchReverted}>已撤回</span>
+				: <IconTip label="撤回此文件"><button type="button" className={css.patchRevertIcon} disabled={actions.pending}
+					aria-label={`撤回文件：${file.path}`} onClick={() => actions.onFile?.(file.path)}><UndoIcon /></button></IconTip>)}
+		</header>
+		{file.binary && <div className={css.patchBinary}>二进制文件内容不同，无法在此显示文本差异。</div>}
+		{file.hunks.map((hunk, index) => <PatchHunkView key={index} file={file} hunk={hunk} index={index} actions={actions}
+			hunkReverted={fileReverted || !!actions?.reverts?.hunks?.includes(`${file.path}#${index}`)} />)}
+	</section>;
+}
+
+function PatchHunkView({ file, hunk, index, actions, hunkReverted }: {
+	file: PatchFile; hunk: PatchHunk; index: number; actions?: PatchRevertActions; hunkReverted: boolean;
+}) {
+	const canRevert = !!(actions?.onHunk && file.status === "M" && !hunkReverted);
+	return <div className={css.patchHunk} data-reverted={hunkReverted || undefined}>
+		<div className={css.patchHunkHead}>
+			<span className={css.patchHunkLabel}>@@ -{hunk.oldStart},{hunk.oldCount} +{hunk.newStart},{hunk.newCount} @@{hunk.section ? ` ${hunk.section}` : ""}</span>
+			{hunkReverted && <span className={css.patchReverted}>已撤回</span>}
+		</div>
+		<div className={css.patchRows}>
+			{hunk.lines.map((line, i) => <div key={i} className={css.patchRow} data-kind={line.kind}>
+				<span className={css.patchOld} aria-hidden="true">{line.kind === "add" || line.kind === "note" ? "" : line.oldLine}</span>
+				<span className={css.patchNew} aria-hidden="true">{line.kind === "remove" || line.kind === "note" ? "" : line.newLine}</span>
+				<span className={css.patchSign} aria-hidden="true">{line.kind === "add" ? "+" : line.kind === "remove" ? "-" : line.kind === "note" ? "\\" : " "}</span>
+				<code>{line.text || " "}</code>
+			</div>)}
+		</div>
+		{canRevert && <div className={css.hunkRevertCard}>
+			<IconTip label="撤回此代码块"><button type="button" className={css.patchRevertIcon} disabled={actions?.pending}
+				aria-label={`撤回代码块：${file.path} 第 ${index + 1} 块`}
+				onClick={() => actions?.onHunk?.(file.path, index)}><UndoIcon /></button></IconTip>
+		</div>}
+	</div>;
+}
+
+function FormattedPatch({ output, actions }: { output: string; actions?: PatchRevertActions }) {
+	const sections = useMemo(() => parsePatch(output), [output]);
+	return <div className={css.patch}>
+		{sections.map((section, index) => section.kind === "notice"
+			? <div key={index} className={css.patchNotice}>{section.lines.map((line, i) => <div key={i}>{line || " "}</div>)}</div>
+			: <PatchFileView key={index} file={section.file} actions={actions} />)}
+	</div>;
+}
+
+type DialogueFile = { path: string; name: string; status: string; additions: number | null; deletions: number | null };
+type DialogueSummary = { key: string; files: DialogueFile[]; additions: number; deletions: number; reverts?: DialogueReverts };
+
+function useAnswerTargets(root: HTMLElement) {
+	const [targets, setTargets] = useState<{ id: EntryRecord["id"]; element: HTMLElement }[]>([]);
+	useEffect(() => {
+		const collect = () => {
+			const next: { id: EntryRecord["id"]; element: HTMLElement }[] = [];
+			for (const row of root.querySelectorAll<HTMLElement>('[data-row-key][data-scroll-anchor^="entry:"]')) {
+				const id = Number(row.dataset.scrollAnchor?.slice("entry:".length)) as EntryRecord["id"];
+				if (!Number.isSafeInteger(id) || id < 1) continue;
+				const answer = row.querySelector<HTMLElement>('[data-transcript-answer="final"]');
+				if (answer) next.push({ id, element: answer });
+			}
+			setTargets((previous) => previous.length === next.length && previous.every((target, i) =>
+				target.id === next[i]?.id && target.element === next[i]?.element) ? previous : next);
+		};
+		const observer = new MutationObserver(collect);
+		observer.observe(root, { childList: true, subtree: true, attributes: true, attributeFilter: ["data-scroll-anchor", "data-transcript-answer"] });
+		collect();
+		return () => observer.disconnect();
+	}, [root]);
+	return targets;
+}
+
+function isPromptEntry(entry: EntryRecord) {
+	if (entry.kind === "pi.reset" || entry.kind === "pi.assistant") return false;
+	if (ChatEntry.is(entry)) return true;
+	if (entry.kind === INPUT_ENTRY || entry.kind === "pi.user") return true;
+	return entry.model?.some((message) => message.role === "user") ?? false;
+}
+function isFinalAnswer(entry: EntryRecord) {
+	if (entry.kind !== "pi.assistant") return false;
+	const message = entry.model?.find((part) => part.role === "assistant");
+	return !!message && !message.content.some((part) => part.type === "toolCall");
+}
+const count = new Intl.NumberFormat();
+const position = (value: number) => value.toLocaleString();
+const titleForFile = (file: string) => `${file.split("/").at(-1) ?? file} · 对话更改`;
+
+function ChangesCard({ summary, openTab, onRevertAll, onRevertFile, pending }: {
+	summary: DialogueSummary;
+	openTab: (file?: string, title?: string) => void;
+	onRevertAll: () => void;
+	onRevertFile: (path: string) => void;
+	pending: boolean;
+}) {
+	const [expanded, setExpanded] = useState(false);
+	const { files } = summary;
+	const allReverted = !!summary.reverts?.all;
+	return <div className={css.changeSummary} data-forge-change-summary={summary.key}>
+		<div className={css.changeHeading}>
+			<button type="button" className={css.changeToggle} aria-expanded={expanded} disabled={!files.length}
+				onClick={() => setExpanded(!expanded)}>
+				<svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden="true">
+					<path d="m6 3.5 4.5 4.5L6 12.5" />
+				</svg>
+				<span>{files.length} 个文件已更改</span>
+				<span className={css.changeAdded}>+{count.format(summary.additions)}</span>
+				<span className={css.changeRemoved}>-{count.format(summary.deletions)}</span>
+			</button>
+			{allReverted
+				? <span className={css.changeReverted}>已撤回</span>
+				: <IconTip label="撤回全部更改"><button type="button" className={css.changeOpen}
+					aria-label="撤回全部更改" disabled={pending} onClick={onRevertAll}><UndoIcon /></button></IconTip>}
+			{files.length > 0 && <Tooltip.Root><Tooltip.Trigger render={<button type="button" className={css.changeOpen}
+				aria-label="在标签页中打开对话更改" onClick={() => openTab(undefined, "对话更改")}>
+				<svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.35" aria-hidden="true">
+					<path d="M6.5 3.5h-3v9h9v-3M9 3.5h3.5V7M12.2 3.8 7.5 8.5" />
+				</svg>
+			</button>} /><Tooltip.Portal><Tooltip.Positioner><Tooltip.Popup data-forge-tooltip="">在标签页中查看</Tooltip.Popup></Tooltip.Positioner></Tooltip.Portal></Tooltip.Root>}
+		</div>
+		{expanded && <div className={css.changeFiles} role="list">
+			{files.map((file) => {
+				const reverted = allReverted || !!summary.reverts?.files?.includes(file.path);
+				return <div className={css.changeFileRow} role="listitem" key={file.path}>
+					<button type="button" className={css.changeFile} title={file.name} onClick={() => openTab(file.path, titleForFile(file.name))}>
+						<span className={css.changeStatus} data-status={file.status}>{file.status}</span>
+						<span className={css.changeName}>{file.name}</span>
+						<span className={css.changeCounts}>
+							{file.additions === null ? <small>二进制</small> : <><span className={css.changeAdded}>+{position(file.additions)}</span> <span className={css.changeRemoved}>-{position(file.deletions ?? 0)}</span></>}
+						</span>
+					</button>
+					{reverted
+						? <span className={css.changeFileReverted}>已撤回</span>
+						: <IconTip label="撤回此文件"><button type="button" className={css.changeFileRevert} aria-label={`撤回 ${file.name}`} disabled={pending}
+							onClick={() => onRevertFile(file.path)}><UndoIcon /></button></IconTip>}
+				</div>;
+			})}
+		</div>}
+	</div>;
+}
+
+export function ConversationChanges(props: { root: HTMLElement; session: SessionId; workspace?: ProjectScope["workspace"];
+	open: (target: { record: string; file?: string; title?: string }) => void }) {
+	return props.workspace ? <TrackedChanges {...props} workspace={props.workspace} /> : null;
+}
+
+function TrackedChanges({ root, session, workspace, open }: { root: HTMLElement; session: SessionId; workspace: ProjectScope["workspace"];
+	open: (target: { record: string; file?: string; title?: string }) => void }) {
+	const { location } = useLocation(workspace);
+	const { talk, ready, bump, pending: busy } = useGit(workspace, location);
+	const [reverting, setReverting] = useState<string>();
+	async function revertFromChat(op: string, key: string, text: string, question: string) {
+		if (busy || reverting || !window.confirm(question)) return;
+		setReverting(key);
+		const data = await talk(op, key, text, "", true);
+		setReverting(undefined);
+		if (data?.key) {
+			setResults((previous) => ({ ...previous, [key]: data as DialogueSummary }));
+			bump();
+		} else window.alert("撤回失败，请检查当前文件内容后再试。");
+	}
+	const targets = useAnswerTargets(root);
+	const main = useMainConversation(session);
+	const conversation = main.kind === "ready" ? main.main : undefined;
+	const identity = `${session}:${conversation ?? ""}`;
+	const hold = useHeld(AgentConversation, conversation ? { session, conversation } : undefined, ["view"] as const);
+	const view = hold.kind === "ready" ? hold.held.data.view as ConversationView | null : undefined;
+	const entries = view?.entries;
+	const hasEntries = !!entries;
+	const running = !!(view?.docs?.["pi.live"] as { run?: unknown } | undefined)?.run;
+	const [results, setResults] = useState<Record<string, DialogueSummary>>({});
+	const [pending, setPending] = useState<Set<string>>(() => new Set());
+	const triedBaseline = useRef(new Set<string>());
+	const triedFinish = useRef(new Set<string>());
+	const listed = useRef<string | undefined>(undefined);
+	const talkRef = useRef(talk);
+	talkRef.current = talk;
+	const keyOf = useCallback((turn: EntryRecord["id"]) => `${identity}:${turn}`, [identity]);
+	useEffect(() => {
+		triedBaseline.current.clear();
+		triedFinish.current.clear();
+	}, [identity]);
+	useEffect(() => {
+		if (!ready || !hasEntries || !conversation) return;
+		const marker = `${session}:${conversation}`;
+		if (listed.current === marker) return;
+		listed.current = marker;
+		let live = true;
+		void talkRef.current("dialogue-list").then((data) => {
+			if (!live) return;
+			if (!data) { if (listed.current === marker) listed.current = undefined; return; }
+			setResults((previous) => ({ ...previous, ...Object.fromEntries((data.results as DialogueSummary[]).map((record) => [record.key, record])) }));
+			setPending((previous) => new Set([...previous, ...(data.pending as string[])]));
+		});
+		return () => { live = false; };
+	}, [ready, conversation, session, hasEntries]);
+	const turn = useMemo(() => {
+		const pairs = new Map<EntryRecord["id"], EntryRecord["id"]>();
+		let prompt: EntryRecord["id"] | undefined;
+		for (const entry of entries ?? []) {
+			if (entry.kind === "pi.reset") { prompt = undefined; continue; }
+			// A message sent while a turn is working steers that turn; the first prompt keeps its baseline.
+			if (isPromptEntry(entry)) { if (prompt === undefined) prompt = entry.id; continue; }
+			if (isFinalAnswer(entry) && prompt !== undefined) { pairs.set(entry.id, prompt); prompt = undefined; }
+		}
+		return { pairs, active: prompt };
+	}, [entries]);
+	useEffect(() => {
+		if (!ready || !entries || !conversation || !running || turn.active === undefined) return;
+		const key = keyOf(turn.active);
+		if (triedBaseline.current.has(key)) return;
+		triedBaseline.current.add(key);
+		void talk("dialogue-baseline", key, "", undefined, true).then((data) => {
+			if (data?.tracked) setPending((previous) => new Set(previous).add(key));
+		});
+	}, [ready, entries, conversation, running, turn.active, talk, keyOf]);
+	useEffect(() => {
+		if (!ready || !entries || !conversation || running) return;
+		for (const target of targets) {
+			const prompt = turn.pairs.get(target.id);
+			if (prompt === undefined) continue;
+			const key = keyOf(prompt);
+			if (!pending.has(key) || results[key] || triedFinish.current.has(key)) continue;
+			triedFinish.current.add(key);
+			void talk("dialogue-finish", key, "", undefined, true).then((data) => {
+				if (data === undefined) { triedFinish.current.delete(key); return; }
+				setPending((previous) => { const next = new Set(previous); next.delete(key); return next; });
+				if (data?.key) setResults((previous) => ({ ...previous, [data.key]: data }));
+			});
+		}
+	}, [ready, entries, conversation, running, targets, turn, pending, results, talk, keyOf]);
+	return targets.map(({ element, id }) => {
+		const prompt = turn.pairs.get(id);
+		const key = prompt === undefined ? undefined : keyOf(prompt);
+		const summary = key ? results[key] : undefined;
+		if (!key || !summary || !summary.files.length) return null;
+		const busyCard = busy || reverting === key;
+		return createPortal(<ChangesCard key={key} summary={summary} pending={busyCard}
+			openTab={(file, title) => open({ record: key, ...(file ? { file } : {}), ...(title ? { title } : {}) })}
+			onRevertAll={() => void revertFromChat("dialogue-revert-all", key, "",
+				"撤回这段对话修改的全部文件？文件会恢复为对话开始前的版本，对话之后的修改也会被覆盖。")}
+			onRevertFile={(path) => void revertFromChat("dialogue-revert-file", key, path,
+				`撤回对话对 ${path} 的修改？当前文件会恢复为对话开始前的版本，对话之后的修改也会被覆盖。`)} />,
+			element, `dialogue-files:${id}`);
+	});
+}
+
+export function ConversationDiff({ workspace, record, file }: { workspace: ProjectScope["workspace"]; record: string; file?: string }) {
+	const { location } = useLocation(workspace);
+	const git = useGit(workspace, location);
+	const [output, setOutput] = useState<string>();
+	const [reverts, setReverts] = useState<DialogueReverts>({});
+	const [working, setWorking] = useState(false);
+	const [refresh, reload] = useState(0);
+	useEffect(() => {
+		if (!git.ready || !location) return;
+		let live = true;
+		void git.talk("dialogue-diff", record, file ?? "").then((data) => {
+			if (!live || !data) return;
+			setOutput(data.output);
+			setReverts(data.reverts ?? {});
+		});
+		return () => { live = false; };
+	}, [git.talk, git.ready, location, record, file, refresh]);
+	const busy = working || !!git.pending;
+	async function revert(op: string, text: string, question: string) {
+		if (busy || !window.confirm(question)) return;
+		setWorking(true);
+		try {
+			const data = await git.talk(op, record, text, "", true);
+			if (data?.key) { setReverts(data.reverts ?? {}); git.bump(); }
+		} finally { setWorking(false); }
+	}
+	const revertFile = (path: string) => void revert("dialogue-revert-file", path,
+		`撤回对话对 ${path} 的修改？当前文件会恢复为对话开始前的版本，对话之后的修改也会被覆盖。`);
+	const revertAll = () => void revert("dialogue-revert-all", "",
+		"撤回这段对话修改的全部文件？文件会恢复为对话开始前的版本，对话之后的修改也会被覆盖。");
+	const revertHunk = (path: string, index: number) => void revert("dialogue-revert-hunk", JSON.stringify({ file: path, hunk: index }),
+		`撤回 ${path} 的这个代码块？只恢复这一块，其他更改不受影响。`);
+	const currentReverted = !!(reverts.all || (file && reverts.files?.includes(file)));
+	return <section className={css.diff} aria-label="对话更改">
+		<header><strong>对话更改</strong><span title={file}>{file ?? "全部文件"}</span>
+			{currentReverted
+				? <span className={css.patchReverted}>{reverts.all ? "已全部撤回" : "已撤回"}</span>
+				: <IconTip label={file ? "撤回此文件" : "撤回全部更改"}><button type="button" className={css.patchRevertIcon} disabled={!git.ready || busy}
+					aria-label={file ? "撤回此文件" : "撤回全部更改"}
+					onClick={() => file ? revertFile(file) : revertAll()}><UndoIcon /></button></IconTip>}
+			<button type="button" className="forge-ui-icon" aria-label="刷新对话差异" title="刷新对话差异"
+				disabled={!git.ready || busy} onClick={() => reload((n) => n + 1)}><RefreshIcon /></button></header>
+		<ErrorLine text={git.error} />
+		{!location ? <p>当前项目没有可用的 Git 目录。</p>
+			: git.held.kind === "failed" ? <ErrorLine text={git.held.error} />
+			: output === undefined ? !git.error && <p>正在读取差异…</p>
+			: !output ? <p>没有可显示的文本差异。</p>
+			: <FormattedPatch output={output} actions={{ pending: busy, reverts,
+				onFile: file ? undefined : revertFile, onHunk: revertHunk }} />}
+	</section>;
+}
+
+export function Sidebar(props: SidebarProps) {
+	const { defaults, location } = useLocation(props.workspace);
+	if (defaults.kind === "failed") return <ErrorLine text={defaults.error} />;
+	if (!location) return <p className="forge-ui-project-status">{defaults.kind === "ready" ? "请先为项目指定 Git 根目录。" : "正在读取项目目录…"}</p>;
+	return <SidebarRepo key={JSON.stringify([location.machine, location.folder])} {...props} location={location} />;
+}
+
+function SidebarRepo({ workspace, openDiff, location }: SidebarProps & { location: Location }) {
+	const git = useGit(workspace, location);
+	const [repo] = usePageSlot(State, workspace);
+	const invoke = git.call;
+	const call: Call = useCallback((op, ...args) => invoke(op === "status" ? "project-status" : op, ...args), [invoke]);
+	if (git.held.kind === "failed") return <ErrorLine text={git.held.error} />;
+	if (!git.ready) return <p className="forge-ui-project-status">{git.held.kind === "unavailable" ? "需要项目访问和机器使用权限。" : "正在连接项目机器…"}</p>;
+	return <div className={css.sidebarHost}><ErrorLine text={git.error} /><GitSidebarPanel call={call} pending={git.pending} revision={`${git.revision}:${repo?.token ?? ""}`}
+		writable={!!repo?.writable && repo.machine === location.machine && repo.folder === location.folder}
+		onDiff={(path, mode) => openDiff({ path, mode })} /></div>;
+}

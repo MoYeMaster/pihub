@@ -10,7 +10,7 @@ import { mkdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { after, afterEach, beforeEach, describe, it } from "node:test";
 import { BACKGROUND_CONTEXT as context, type JsonValue } from "@earendil-works/pi-roam/v1";
-import { ServerCommands } from "@earendil-works/pi-roam/v1/server";
+import { type PluginListAnswer, ServerCommands } from "@earendil-works/pi-roam/v1/server";
 import { ids, owner, type TestServer, testServer } from "@earendil-works/pi-roam/v1/testing";
 import { folders, gitRepository, plugin } from "../../../test/plugin-sources/sources-server.ts";
 import { onlyBuiltIns } from "../../../test/support.ts";
@@ -104,15 +104,23 @@ describe("a preview and the plugins found", () => {
 describe("pi-roam plugin remove", () => {
 	// Opus, ERNDL-1737 5a/5b review (S1): only the key was taken, which `pi-roam plugin sources` prints only in --json.
 	it("takes a source by the folder that added it, relative to the command's working folder", async () => {
-		const removed = await command<{ sources: { outcome: { kind: string } }[] }>("plugin-remove", {
-			source: "./z.base",
-			base: join(base, ".."),
-		});
+		const removed = await command<{ sources: { outcome: { kind: string } }[]; restartNeeded: boolean }>(
+			"plugin-remove",
+			{
+				source: "./z.base",
+				base: join(base, ".."),
+			},
+		);
+		const junction = process.platform === "win32";
 		assert.deepEqual(
 			removed.sources.map(({ outcome }) => outcome.kind),
-			["removed"],
+			[junction ? "pending" : "removed"],
 			JSON.stringify(removed),
 		);
+		assert.equal(removed.restartNeeded, junction);
+		if (junction) server = await server!.restart(context);
+		const { plugins } = await command<PluginListAnswer>("plugin-list", null);
+		assert.ok(!plugins.some(({ name }) => name === "z.base"));
 	});
 });
 

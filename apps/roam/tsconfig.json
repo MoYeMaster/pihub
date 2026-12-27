@@ -2,6 +2,9 @@
 	"extends": "../../tsconfig.json",
 	"compilerOptions": {
 		"noEmit": true,
+		// This config includes tests of source-distributed plugins. The release config checks declarations separately.
+		"declaration": false,
+		"declarationMap": false,
 		"module": "NodeNext",
 		"moduleResolution": "NodeNext",
 		"lib": ["ES2024", "DOM", "DOM.Iterable"],

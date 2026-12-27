@@ -1,0 +1,7 @@
+{
+	"name": "forge.sessions",
+	"title": "会话管理",
+	"version": "0.1.0",
+	"description": "会话管理 · Pi Roam",
+	"requires": ["pi.sessions"]
+}

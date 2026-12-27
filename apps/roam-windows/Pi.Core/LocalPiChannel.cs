@@ -13,6 +13,7 @@ using System.Security.Cryptography;
 using System.Security.Principal;
 using System.Text;
 using System.Text.Json;
+using Microsoft.Win32.SafeHandles;
 
 namespace Pi.Core;
 
@@ -47,9 +48,11 @@ public sealed class LocalPiException(LocalPiFailure failure, string message) : E
 
 /// <summary>
 /// The channel to the Pi whose data directory's real path is <paramref name="dataDirectory"/> (as Pi Roam resolves it),
-/// with the profile key <paramref name="key"/>.
+/// with the profile key <paramref name="key"/>. For a managed Pi, <paramref name="ownsPipe"/> checks the peer on
+/// each connection before any exchange, including stop, and only a loopback listener with no public hosts is used.
 /// </summary>
-public sealed class LocalPiChannel(string dataDirectory, string key) : IPiChannel
+public sealed class LocalPiChannel(
+	string dataDirectory, string key, Func<SafePipeHandle, bool>? ownsPipe = null) : IPiChannel
 {
 	/// <summary>How long one question may take, connecting included: as long as <c>pi-roam</c> gives its server.</summary>
 	public static readonly TimeSpan Timeout = TimeSpan.FromSeconds(5);
@@ -62,11 +65,24 @@ public sealed class LocalPiChannel(string dataDirectory, string key) : IPiChanne
 	/// names it (<c>pipeOf</c>): <c>pi-roam-</c> and 32 hex digits of the SHA-256 of its socket path in lower case, since
 	/// Windows names a file whatever its letters' case.
 	/// </summary>
-	public static string PipeName(string dataDirectory)
+	public static string PipeName(string dataDirectory) => ChannelName(dataDirectory, "server.sock", "pi-roam-");
+
+	/// <summary>Whether the current build's server or supervisor already holds this Pi, even during a restart.</summary>
+	public static bool IsHeld(string directory) =>
+		PipeExists(PipeName(directory)) || PipeExists(ChannelName(directory, "supervisor.sock", "pi-roam-"));
+
+	/// <summary>Whether the pre-rename protocol is in use. A second server must not write the same store.</summary>
+	public static bool IsHeldByLegacyBuild(string directory) =>
+		PipeExists(ChannelName(directory, "server.sock", "p4-")) ||
+		PipeExists(ChannelName(directory, "supervisor.sock", "p4-"));
+
+	static string ChannelName(string directory, string file, string prefix)
 	{
-		string socket = Path.Join(dataDirectory, "server.sock").ToLowerInvariant();
-		return "pi-roam-" + Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(socket)))[..32];
+		string socket = Path.Join(directory, file).ToLowerInvariant();
+		return prefix + Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(socket)))[..32];
 	}
+
+	static bool PipeExists(string name) => Directory.EnumerateFiles(@"\\.\pipe\", name).Any();
 
 	/// <summary>The holder's proof for <paramref name="nonce"/> under <paramref name="key"/>, as Pi Roam makes it.</summary>
 	public static string ProofOf(string key, string nonce) =>
@@ -83,7 +99,21 @@ public sealed class LocalPiChannel(string dataDirectory, string key) : IPiChanne
 		if (kind != "running" || !root.TryGetProperty("port", out var port) || port.ValueKind != JsonValueKind.Number ||
 			!port.TryGetInt32(out int number) || number is < 1 or > 65535)
 			throw new LocalPiException(LocalPiFailure.Unexpected, $"status {kind ?? "without kind"}");
+		if (ownsPipe is not null && (!root.TryGetProperty("host", out var host) ||
+			host.ValueKind != JsonValueKind.String || host.GetString() != "127.0.0.1" ||
+			!root.TryGetProperty("publicHosts", out var publicHosts) ||
+			publicHosts.ValueKind != JsonValueKind.Array || publicHosts.GetArrayLength() != 0))
+			throw new LocalPiException(LocalPiFailure.Unexpected, "the managed Pi is not private to this PC");
 		return new Uri($"http://127.0.0.1:{number}");
+	}
+
+	/// <summary>Asks only the verified managed process to close cleanly. Never uses the CLI's forced stop.</summary>
+	public async Task StopOwnedAsync(CancellationToken cancellation)
+	{
+		if (ownsPipe is null) throw new InvalidOperationException("A Pi without an owner check cannot be stopped.");
+		using var answer = await AskAsync("""{"kind":"command","name":"stop"}""", cancellation);
+		if (KindOf(answer.RootElement) != "answer")
+			throw new LocalPiException(LocalPiFailure.Starting, "the Pi is not yet accepting stop requests");
 	}
 
 	/// <inheritdoc/>
@@ -143,14 +173,15 @@ public sealed class LocalPiChannel(string dataDirectory, string key) : IPiChanne
 		string name = PipeName(dataDirectory);
 		// Listed, never opened: a connect waits for a pipe that is not there yet, and the window should hear at once
 		// that no Pi runs. A pipe is listed exactly while its holder listens.
-		if (!Directory.EnumerateFiles(@"\\.\pipe\", name).Any())
+		if (!PipeExists(name))
 			throw new LocalPiException(LocalPiFailure.NoPi, "no Pi runs on this data directory");
-		string? written = ReadKey(dataDirectory);
 		using var pipe = new NamedPipeClientStream(
 			".", name, PipeDirection.InOut, PipeOptions.Asynchronous, TokenImpersonationLevel.Identification);
 		// One whose instances are all taken, or that went away meanwhile, is waited for within the deadline.
 		await pipe.ConnectAsync(cancellation);
-		return await ExchangeAsync(pipe, written, request, cancellation);
+		if (ownsPipe is not null && !ownsPipe(pipe.SafePipeHandle))
+			throw new LocalPiException(LocalPiFailure.Unproven, "another process holds the managed Pi's pipe");
+		return await ExchangeAsync(pipe, ReadKey(dataDirectory), request, cancellation);
 	}
 
 	/// <summary>

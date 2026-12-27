@@ -1,0 +1,229 @@
+import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
+import { existsSync, mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, join, resolve } from "node:path";
+import { it } from "node:test";
+import { BACKGROUND_CONTEXT as context } from "@earendil-works/pi-roam/v1";
+import type { ExecutionEnv } from "@earendil-works/pi-roam/v1/server";
+import { execute, type DialogueFile } from "../operations.ts";
+import { parsePatch } from "../patch.ts";
+import { gitMarks, markOf, type GitRow } from "../status.ts";
+
+type RepoResult = {
+	root: string;
+	head: string;
+	branch: string;
+	branches: string[];
+	files: GitRow[];
+	ignored: string[];
+	token: string;
+	discardToken: string;
+	output: string;
+};
+type DialogueResult = {
+	files: DialogueFile[];
+	additions: number;
+	deletions: number;
+	reverts: { all?: boolean; files?: string[]; hunks?: string[] };
+	output: string;
+	results: { key: string }[];
+};
+
+it("Git file badges roll up additions, deletions and modifications but not individual ignored files", () => {
+	const marks = gitMarks([
+		{ file: "src/a/b.ts", index: "?", tree: "?" },
+		{ file: "src/c.ts", index: " ", tree: "D" },
+		{ file: "docs/d.md", index: "M", tree: " " },
+		{ file: "deleted/e.md", index: "D", tree: " " },
+	], ["src/ignored.tmp", "partial/file.tmp", "build/cache/"]);
+	for (const [path, status] of Object.entries({
+		"src/a/b.ts": "added", "src/a": "added", src: "added", "src/c.ts": "deleted",
+		docs: "modified", deleted: "deleted", "partial/file.tmp": "ignored", "build/cache": "ignored", "build/cache/a": "ignored",
+	})) assert.equal(markOf(marks, path), status, path);
+	assert.equal(markOf(marks, "partial"), undefined);
+	assert.equal(markOf(marks, "build"), undefined);
+	assert.equal(markOf(marks, "src/other.ts"), undefined);
+});
+
+it("project Git uses a real worktree for snapshots, safe switching, diffs and bulk changes", async () => {
+	const root = mkdtempSync(join(tmpdir(), "forge-dock-git-"));
+	const run = (args: string[]) => {
+		const result = spawnSync("git", args, { cwd: root, encoding: "utf8" });
+		assert.equal(result.status, 0, result.stderr);
+		return result.stdout.trim();
+	};
+	const host = {
+		id: "test",
+		joinPath: (parts: string[]) => ({ ok: true, value: join(...parts) }),
+		readTextFile: async (path: string) => existsSync(path) ? { ok: true, value: readFileSync(path, "utf8") } : { ok: false, error: Error("missing") },
+		writeFile: async (path: string, content: string) => { mkdirSync(dirname(path), { recursive: true }); writeFileSync(path, content); return { ok: true }; },
+		remove: async (path: string) => { rmSync(path, { force: true }); return { ok: true }; },
+		canonicalPath: async (path: string) => ({ ok: true, value: resolve(path) }),
+		exists: (path: string) => ({ ok: true, value: existsSync(path) }),
+		exec(args: string[], options: { cwd: string; env: NodeJS.ProcessEnv;
+			onOutput: (text: string, _: undefined, info: { stream: string }) => void }) {
+			const result = spawnSync(args[0], args.slice(1), {
+				cwd: options.cwd, env: { ...process.env, ...options.env }, encoding: "utf8",
+			});
+			if (result.error) throw result.error;
+			options.onOutput(result.stdout, undefined, { stream: "stdout" });
+			options.onOutput(result.stderr, undefined, { stream: "stderr" });
+			return { ok: true, value: { exitCode: result.status } };
+		},
+	} as unknown as ExecutionEnv;
+	// These calls name the result shape by operation; `execute` also serves unrelated operations through the same contract.
+	const at = (folder: string) => async (op: string, path = "", text = "", version?: string) =>
+		await execute(host, folder, { op, path, text, version: version ?? "" }, version !== undefined, context) as unknown as RepoResult;
+	const call = at(root);
+	const put = (path: string, text: string) => writeFileSync(join(root, path), text);
+	try {
+		put("readme.txt", "original\n");
+		assert.deepEqual(await call("snapshot"), { root, empty: true });
+		assert.equal(existsSync(join(root, ".git")), false);
+		await call("init", "", "", "");
+		assert.equal(readFileSync(join(root, "readme.txt"), "utf8"), "original\n");
+		const unborn = await call("status");
+		assert.equal(unborn.head, "");
+		assert.deepEqual(unborn.files, [{ index: "?", tree: "?", file: "readme.txt" }]);
+		await assert.rejects(() => call("init", "", "", ""), /已是 Git 仓库/);
+		const child = join(root, "child");
+		mkdirSync(child);
+		await assert.rejects(() => execute(host, child, { op: "init", path: "", text: "", version: "" }, true, context), /已是 Git 仓库/);
+		assert.equal(existsSync(join(child, ".git")), false);
+		run(["symbolic-ref", "HEAD", "refs/heads/main"]);
+		run(["config", "user.name", "Forge Test"]);
+		run(["config", "user.email", "forge-test@example.invalid"]);
+		put(".gitignore", "*.tmp\n/cache/\n"); put("readme.txt", "original\n");
+		run(["add", "."]); run(["commit", "-m", "Initial"]); run(["branch", "review"]);
+		const clean = await call("snapshot");
+		assert.equal(clean.branch, "main");
+		assert.deepEqual(clean.branches, ["main", "review"]);
+		await call("switch", "review", "", clean.token!);
+		assert.equal(run(["branch", "--show-current"]), "review");
+
+		put("readme.txt", "staged\n"); run(["add", "readme.txt"]); put("readme.txt", "unstaged\n");
+		put("new.txt", "new\n"); put("ignored.tmp", "x");
+		mkdirSync(join(root, "cache")); put("cache/item", "x");
+		const dirty = await call("snapshot");
+		assert.deepEqual(dirty.ignored?.sort(), ["cache/", "ignored.tmp"]);
+		await assert.rejects(() => call("switch", "main", "", dirty.token!), /切换前/);
+		assert.match((await call("file-diff", "readme.txt")).output!, /\+staged[\s\S]*\+unstaged/);
+		assert.match((await call("diff-all", "", "tree")).output!, /\+new/);
+
+		const before = await call("status");
+		put("readme.txt", "newer\n");
+		await assert.rejects(() => call("discard-all", "", "", before.discardToken!), /仓库已改变/);
+		const latest = await call("status");
+		await call("discard-all", "", "", latest.discardToken!);
+		assert.match(readFileSync(join(root, "readme.txt"), "utf8"), /^staged\r?\n$/);
+		assert.equal(readFileSync(join(root, "new.txt"), "utf8"), "new\n");
+
+		await call("stage-all", "", "", (await call("snapshot")).token!);
+		assert.match(run(["diff", "--cached", "--name-only"]), /new\.txt/);
+		await call("unstage-all", "", "", (await call("snapshot")).token!);
+		assert.equal(run(["diff", "--cached", "--name-only"]), "");
+		assert.equal(readFileSync(join(root, "new.txt"), "utf8"), "new\n");
+
+		// A project folder inside a repository manages only its own subtree.
+		put("child/inside.txt", "one\n");
+		run(["add", "child/inside.txt"]); run(["commit", "-m", "Subfolder baseline"]);
+		put("child/inside.txt", "two\n"); put("child/new.md", "new\n"); put("child/ignored.tmp", "x");
+		put("readme.txt", "outside\n"); put("outside.tmp", "x");
+		const nested = at(child);
+		const inSub = await nested("snapshot");
+		assert.equal(inSub.root, root);
+		assert.deepEqual(inSub.files.map((f) => f.file).sort(), ["child/inside.txt", "child/new.md"]);
+		assert.deepEqual(inSub.ignored, ["child/ignored.tmp"]);
+		assert.match((await nested("file-diff", "child/inside.txt")).output!, /\+two/);
+		assert.match((await nested("diff-all", "", "tree")).output!, /\+new/);
+		await assert.rejects(() => nested("switch", "main", "", inSub.token!), /切换前/);
+		await nested("stage-all", "", "", inSub.token!);
+		assert.equal(run(["diff", "--cached", "--name-only"]).split("\n").sort().join("|"), "child/inside.txt|child/new.md");
+		await nested("commit", "", "Scoped commit", (await nested("snapshot")).token!);
+		assert.equal(run(["status", "--porcelain", "--", "child"]), "");
+		assert.equal(readFileSync(join(root, "readme.txt"), "utf8"), "outside\n");
+		assert.equal(readFileSync(join(root, "outside.tmp"), "utf8"), "x");
+
+		// Per-conversation snapshots are scoped, persistent and immutable once finished.
+		const folder = join(root, "tracked");
+		mkdirSync(folder); put("tracked/a.txt", "a\n"); put("tracked/erase.txt", "erase\n");
+		const original = Array.from({ length: 20 }, (_, i) => `line ${i + 1}`).join("\n") + "\n";
+		put("tracked/multi.txt", original);
+		run(["add", "tracked"]); run(["commit", "-m", "Tracking baseline"]);
+		const track = async (op: string, key: string, text = "") => await execute(
+			host, folder, { op, path: key, text, version: "" },
+			op.startsWith("dialogue-finish") || op.startsWith("dialogue-baseline") || op.startsWith("dialogue-revert"), context,
+		) as DialogueResult | null;
+		assert.deepEqual(await track("dialogue-baseline", "session-one:main:1"), { tracked: true });
+		assert.equal(await track("dialogue-finish", "session-one:main:missing"), null);
+		put("tracked/a.txt", "a\nb\n"); put("tracked/new.txt", "one\ntwo\n"); rmSync(join(folder, "erase.txt"));
+		const changed = original.replace("line 2\n", "line two\n").replace("line 18\n", "line eighteen\n");
+		put("tracked/multi.txt", changed);
+		put("readme.txt", "outside after baseline\n");
+		const finished = await track("dialogue-finish", "session-one:main:1");
+		assert.ok(finished);
+		assert.equal(finished.files.length, 4);
+		assert.equal(finished.additions, 5);
+		assert.equal(finished.deletions, 3);
+		assert.deepEqual(finished.files.map((f) => [f.name, f.status, f.additions, f.deletions]), [
+			["a.txt", "M", 1, 0], ["erase.txt", "D", 0, 1], ["multi.txt", "M", 2, 2], ["new.txt", "A", 2, 0],
+		]);
+		// Partial hunk revert changes only that hunk, then file and whole-diff revert restore the baseline.
+		const firstHunk = await track("dialogue-revert-hunk", "session-one:main:1", JSON.stringify({ file: "tracked/multi.txt", hunk: 0 }));
+		assert.deepEqual(firstHunk?.reverts.hunks, ["tracked/multi.txt#0"]);
+		const mid = readFileSync(join(folder, "multi.txt"), "utf8").replace(/\r\n/g, "\n");
+		assert.match(mid, /line 2\n/);
+		assert.match(mid, /line eighteen\n/);
+		const secondHunk = await track("dialogue-revert-hunk", "session-one:main:1", JSON.stringify({ file: "tracked/multi.txt", hunk: 1 }));
+		assert.equal(secondHunk?.reverts.hunks?.length, 2);
+		assert.equal(readFileSync(join(folder, "multi.txt"), "utf8").replace(/\r\n/g, "\n"), original);
+		const revertedFile = await track("dialogue-revert-file", "session-one:main:1", "tracked/new.txt");
+		assert.deepEqual(revertedFile?.reverts.files, ["tracked/new.txt"]);
+		assert.equal(existsSync(join(folder, "new.txt")), false);
+		assert.equal(existsSync(join(folder, "erase.txt")), false);
+		const reverted = await track("dialogue-revert-all", "session-one:main:1");
+		assert.equal(reverted?.reverts.all, true);
+		assert.equal(readFileSync(join(folder, "erase.txt"), "utf8").replace(/\r\n/g, "\n"), "erase\n");
+		assert.deepEqual(["a.txt", "multi.txt", "erase.txt"].map((name) => readFileSync(join(folder, name), "utf8").replace(/\r\n/g, "\n")),
+			["a\n", original, "erase\n"]);
+		assert.equal(existsSync(join(folder, "new.txt")), false);
+		assert.equal(readFileSync(join(root, "readme.txt"), "utf8"), "outside after baseline\n");
+		assert.equal((await track("dialogue-revert-all", "session-one:main:1"))?.reverts.all, true);
+		put("tracked/a.txt", "later edit not part of completed turn\n");
+		assert.deepEqual(await track("dialogue-finish", "session-one:main:1"), reverted);
+		assert.match((await track("dialogue-diff", "session-one:main:1"))?.output ?? "", /\+one[\s\S]*\+two/);
+		assert.match((await track("dialogue-diff", "session-one:main:1", "tracked/new.txt"))?.output ?? "", /\+two/);
+		await assert.rejects(() => track("dialogue-diff", "session-one:main:1", "readme.txt"), /不在.*更改中/);
+		const listed = await track("dialogue-list", "");
+		assert.deepEqual(listed?.results.map((r) => r.key), ["session-one:main:1"]);
+		const outerList = await execute(host, root, { op: "dialogue-list", path: "", text: "", version: "" }, false, context);
+		assert.deepEqual(outerList, { results: [], pending: [] });
+		await assert.rejects(() => track("dialogue-diff", "session-one:main:1", "tracked/ghost.txt"), /不在.*更改中/);
+		assert.ok(existsSync(join(root, ".git", "forge-ui-dialogues.json")));
+	} finally {
+		rmSync(root, { recursive: true, force: true });
+	}
+});
+
+it("diff output is parsed into numbered files and hunks for the formatted viewer", () => {
+	const output = [
+		"暂存的更改", "diff --git a/docs/a.md b/docs/a.md", "--- a/docs/a.md", "+++ b/docs/a.md",
+		"@@ -1,3 +1,4 @@ section", " first", "-old", "+new", "+added", " last", "\\ No newline at end of file",
+		"工作区更改", "diff --git a/picture.png b/picture.png", "new file mode 100644", "Binary files /dev/null and b/picture.png differ",
+		"diff --git a/gone.txt b/gone.txt", "deleted file mode 100644", "@@ -1 +0,0 @@", "-bye",
+	].join("\n");
+	const sections = parsePatch(output);
+	assert.deepEqual(sections.filter((s) => s.kind === "notice").map((s) => s.kind === "notice" && s.lines), [["暂存的更改"], ["工作区更改"]]);
+	const files = sections.flatMap((s) => s.kind === "file" ? [s.file] : []);
+	assert.equal(files.length, 3);
+	assert.deepEqual(files.map((f) => [f.path, f.status, f.additions, f.deletions]), [
+		["docs/a.md", "M", 2, 1], ["picture.png", "A", 0, 0], ["gone.txt", "D", 0, 1],
+	]);
+	assert.equal(files[1]!.binary, true);
+	assert.deepEqual(files[0]!.hunks[0]!.lines.map((line) => [line.kind, line.oldLine, line.newLine, line.text]), [
+		["context", 1, 1, "first"], ["remove", 2, undefined, "old"], ["add", undefined, 2, "new"],
+		["add", undefined, 3, "added"], ["context", 3, 4, "last"], ["note", undefined, undefined, "\\ No newline at end of file"],
+	]);
+	assert.equal(files[0]!.hunks[0]!.section, "section");
+});

@@ -1,0 +1,8 @@
+{
+	"$schema": "https://pi.dev/schemas/pi-roam-plugin.schema.json",
+	"name": "forge.project",
+	"version": "0.3.0",
+	"title": "Project Board",
+	"description": "Shared project tasks for Pi Roam",
+	"requires": ["pi.sessions", "pi.environments", "pi.files"]
+}

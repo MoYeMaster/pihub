@@ -1,0 +1,34 @@
+import { defineFacet, Translations } from "@earendil-works/pi-roam/v1";
+import { AddIcon, ErrorLine, thingPage, type ThingViewProps, useAction } from "@earendil-works/pi-roam/v1/web";
+import { Kind, View } from "./contract.ts";
+import { messages } from "./messages.ts";
+import { Panel } from "./panel.tsx";
+import css from "./panel.module.css";
+import { contributeWorkbench } from "./workbench.tsx";
+export default defineFacet((_host, self) => {
+	thingPage(self, Kind, {
+		title: messages.message("title"),
+		icon: AddIcon,
+		views: [{ id: View, title: messages.message("title"), area: "main", component: Page, read: [] }],
+	});
+	self.contribute(Translations, messages.translations);
+	contributeWorkbench(self);
+});
+function Page({ held }: ThingViewProps<typeof Kind, []>) {
+	const action = useAction(held);
+	const { read, write } = held.can;
+	const call: Call = async (op, path = "", text = "", version = "", mutate = false) => {
+		const input = { op, path, text, version };
+		if (!read || (mutate && !write)) return;
+		const result = await action.run((ctx) => (mutate ? write!.apply(input, ctx) : read.query(input, ctx)));
+		if (result.kind === "done") return JSON.parse(result.value);
+	};
+	return (
+		<main className={css.frame}>
+			<ErrorLine text={action.error} />
+			<Panel call={call} writable={!!write} pending={action.pending} />
+		</main>
+	);
+}
+export type Call = (op: string, path?: string, text?: string, version?: string, mutate?: boolean) => Promise<any>;
+export type Props = { call: Call; writable: boolean; pending: boolean };

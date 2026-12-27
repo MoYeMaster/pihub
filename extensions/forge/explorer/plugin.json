@@ -1,0 +1,10 @@
+{
+  "name": "forge.explorer",
+  "title": "项目文件",
+  "description": "项目文件 · 使用项目的 Machine 和工作目录",
+  "version": "0.1.0",
+  "requires": [
+    "pi.sessions",
+    "pi.environments"
+  ]
+}

@@ -1,0 +1,31 @@
+{
+	"name": "forge-usage",
+	"version": "0.7.2",
+	"type": "module",
+	"exports": {
+		"./contract": "./contract.ts"
+	},
+	"peerDependencies": {
+		"@earendil-works/pi-roam": "1.12.0"
+	},
+	"devDependencies": {
+		"@earendil-works/pi-roam": "1.12.0",
+		"@biomejs/biome": "2.3.5",
+		"@types/node": "22.19.19",
+		"typescript": "7.1.1-rc"
+	},
+	"description": "用量中心 · 热力图与模型使用统计，模型供应商额度",
+	"keywords": [
+		"pi-roam-plugin"
+	],
+	"engines": {
+		"node": ">=26.15.1"
+	},
+	"scripts": {
+		"format": "biome check --config-path biome.json --write .",
+		"check": "tsc -p . && biome check --config-path biome.json --error-on-warnings . && pi-roam plugin check .",
+		"test": "node --import @earendil-works/pi-roam/v1/testing/register --test --test-timeout=120000 test/stats.test.ts test/vault.test.ts test/usage.test.ts test/online.test.ts",
+		"test:page": "node --import @earendil-works/pi-roam/v1/testing/register --test --test-timeout=120000 --test-force-exit test/rail.test.ts"
+	},
+	"license": "UNLICENSED"
+}

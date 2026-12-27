@@ -1,0 +1,14 @@
+{
+	"extends": "../../apps/roam/tsconfig.json",
+	"include": [
+		"../../apps/roam/src/api/v1/web/css.d.ts",
+		"ui/**/*.ts",
+		"ui/**/*.tsx",
+		"git/**/*.ts",
+		"git/**/*.tsx",
+		"usage/**/*.ts",
+		"usage/**/*.tsx",
+		"sessions/**/*.ts",
+		"sessions/**/*.tsx"
+	]
+}

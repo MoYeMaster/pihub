@@ -1,0 +1,16 @@
+/* The chosen model's provider quota sits in the chat composer's footer row right after the model and thinking
+ * pickers: the built-in footer draws the pickers group then the location and figures group, so the mark takes order 1
+ * between them (the figures group goes last). */
+[data-composer-footer] > div:has(> [data-composer-figures]) {
+	order: 2;
+}
+
+[data-composer-footer] [data-forge-quota] {
+	order: 1;
+}
+
+/* The usage sheet is wider than the default modal so the whole one-year heatmap shows without scrolling. */
+[data-sheet-frame="modal"]:has([data-forge-usage-sheet]) {
+	inline-size: min(58rem, calc(100vw - 24px));
+	max-inline-size: calc(100vw - 24px);
+}

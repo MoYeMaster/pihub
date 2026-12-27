@@ -1,0 +1,7 @@
+{
+  "name": "forge.ui",
+  "title": "Forge 界面布局",
+  "version": "0.7.25",
+  "description": "Pi Roam 的项目切换、双区标签栏和界面主题",
+  "requires": ["pi.chrome", "pi.coding", "pi.environments", "pi.files", "pi.layout", "pi.preferences", "pi.sessions", "pi.transcript"]
+}
