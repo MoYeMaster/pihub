@@ -1,6 +1,7 @@
 import { HoverTip } from "./tooltip.tsx";
 import type { SessionId, WorkspaceId } from "@earendil-works/pi-roam/v1";
-import { AddIcon, ArrowBackIcon, ChatBubbleIcon, CloseIcon, createPortal, ExpandMoreIcon, Menu, useKindIcon, usePageSlot } from "@earendil-works/pi-roam/v1/web";
+import { SessionWorkspace } from "@earendil-works/pi-roam/v1/sessions";
+import { AddIcon, ArrowBackIcon, ChatBubbleIcon, CloseIcon, createPortal, ExpandMoreIcon, Menu, useKindIcon, usePageSlot, useWorkspace } from "@earendil-works/pi-roam/v1/web";
 import { type SessionTabPick, useSessionTabs } from "@earendil-works/pi-roam/v1/web/coding";
 import { groupOf, type Pane, type PaneId, type PaneLayoutProps, PaneShown, usePaneShown } from "@earendil-works/pi-roam/v1/web/layout";
 import { useRoute } from "@earendil-works/pi-roam/v1/web/kit";
@@ -47,6 +48,9 @@ function SessionDock(props: PaneLayoutProps & { session?: WorkspaceId }) {
   const hasTabView = useTabViewKind();
   const tabThings = tabs?.things.kind === "ready" ? tabs.things.rows.filter(({ kind }) => hasTabView(kind)) : [];
   const [project] = usePageSlot(CurrentProject);
+  const sessionHeld = useWorkspace(session, ["info"] as const);
+  const sessionName = sessionHeld.kind === "ready" && sessionHeld.held.data.info.kind === SessionWorkspace.name
+    ? sessionHeld.held.data.info.name : undefined;
   const leftCreation = useNewTabs(project ?? undefined, LEFT);
   const rightCreation = useNewTabs(project ?? undefined, RIGHT);
   const width = useDockWidth(project ?? undefined);
@@ -59,12 +63,8 @@ function SessionDock(props: PaneLayoutProps & { session?: WorkspaceId }) {
   const [position, setPosition] = useState({ x: 0.5, y: 1 });
   const [minimized, setMinimized] = useState(false);
   const [savedZoom, setSavedZoom] = useDockZoom(project ?? undefined);
-  const [floatingZoom, setFloatingZoom] = useState(false);
-  const setZoom = useCallback((zone: Zone | "floating" | undefined) => {
-    setFloatingZoom(zone === "floating");
-    setSavedZoom(zone && zone !== "floating" ? zone : null);
-  }, [setSavedZoom]);
-  const zoom = floatingZoom ? "floating" : savedZoom ?? undefined;
+  const setZoom = useCallback((zone: Zone | "floating" | undefined) => setSavedZoom(zone ?? null), [setSavedZoom]);
+  const zoom = savedZoom ?? undefined;
   const [leftViewTools, setLeftViewTools] = useState<HTMLElement | null>(null);
   const [rightViewTools, setRightViewTools] = useState<HTMLElement | null>(null);
   const workspace = useRef<HTMLDivElement>(null);
@@ -130,7 +130,6 @@ function SessionDock(props: PaneLayoutProps & { session?: WorkspaceId }) {
 
   function closeChat() {
     setChatClosed(true);
-    if (zoom === "floating" || (zoom === LEFT && left.length === 1 && !leftTabs.tabs.length)) setZoom(undefined);
     if (leftTabs.active || leftActive?.pane !== TRANSCRIPT) return;
     const next = left.find(({ pane }) => pane !== TRANSCRIPT);
     if (next) onFocus(next.pane, { by: "tab" });
@@ -199,7 +198,8 @@ function SessionDock(props: PaneLayoutProps & { session?: WorkspaceId }) {
               <span className="forge-ui-zone-label">{zone === LEFT ? "会话" : "工作区"}</span>}
             <TabStrip label={zone === LEFT ? "会话区" : "工作区"}>
               {group.map((item) => {
-                const { pane, title, icon: Icon = paneIcon(item), closable } = item;
+                const { pane, title: originalTitle, icon: Icon = paneIcon(item), closable } = item;
+                const title = pane === TRANSCRIPT && sessionName ? sessionName : originalTitle;
                 const close = pane === TRANSCRIPT ? closeChat : closable ? () => onClose([pane]) : undefined;
                 const selected = active?.pane === pane;
                 const pending = groupOf(tree, pane)?.pending === pane;
@@ -307,6 +307,7 @@ function SessionDock(props: PaneLayoutProps & { session?: WorkspaceId }) {
         const isChat = pane === TRANSCRIPT;
         const floats = isChat && floating;
         const zone = zoneOf(pane);
+        const destination = fullscreen === zone || fullscreen === "floating" ? zone : zone === LEFT ? RIGHT : LEFT;
         const active = floats || leftActive?.pane === pane || rightActive?.pane === pane;
         const shown = active && (floats
           ? !minimized && (!fullscreen || fullscreen === "floating")
@@ -349,10 +350,9 @@ function SessionDock(props: PaneLayoutProps & { session?: WorkspaceId }) {
             {header}
             <PaneShown value={shown}><div className="forge-ui-pane-content">
               {session && (isChat || isSubagentPane(pane)) ? (
-                <ChatFileLinks session={session as SessionId} workspace={project ?? undefined}
-                  destination={fullscreen === zone || fullscreen === "floating" ? zone : zone === LEFT ? RIGHT : LEFT}
+                <ChatFileLinks session={session as SessionId} workspace={project ?? undefined} destination={destination}
                   onOpenFile={fullscreen === "floating" ? () => setZoom(zone) : undefined}>
-                  {isChat ? <ChatPresentation session={session as SessionId} workspace={project ?? undefined}>{content}</ChatPresentation> : content}
+                  {isChat ? <ChatPresentation session={session as SessionId} workspace={project ?? undefined} destination={destination}>{content}</ChatPresentation> : content}
                 </ChatFileLinks>
               ) : content}
             </div></PaneShown>
@@ -379,6 +379,7 @@ function EmbeddedSessionDock({ session, panes, focused, viewTools, zone }: PaneL
   const [project] = usePageSlot(CurrentProject);
   const [zoom] = useDockZoom(project ?? undefined);
   const active = panes.find(({ pane }) => pane === focused) ?? panes[0];
+  const destination = zoom === zone ? zone : zone === LEFT ? RIGHT : LEFT;
   if (!active) return null;
   return <div className="forge-ui-embedded-session">
     {shown && viewTools && createPortal(<SessionViewMenu />, viewTools)}
@@ -387,9 +388,8 @@ function EmbeddedSessionDock({ session, panes, focused, viewTools, zone }: PaneL
         <PaneShown value={shown && item === active}>
           {item.header}
           {(item.pane === TRANSCRIPT || isSubagentPane(item.pane)) ? (
-            <ChatFileLinks session={session} workspace={project ?? undefined}
-              destination={zoom === zone ? zone : zone === LEFT ? RIGHT : LEFT}>
-              {item.pane === TRANSCRIPT ? <ChatPresentation session={session} workspace={project ?? undefined}>{item.content}</ChatPresentation> : item.content}
+            <ChatFileLinks session={session} workspace={project ?? undefined} destination={destination}>
+              {item.pane === TRANSCRIPT ? <ChatPresentation session={session} workspace={project ?? undefined} destination={destination}>{item.content}</ChatPresentation> : item.content}
             </ChatFileLinks>
           ) : item.content}
         </PaneShown>

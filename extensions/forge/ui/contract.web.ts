@@ -29,12 +29,16 @@ export type SidebarSection = {
   readonly id: string;
   readonly title: MessageData;
   readonly icon: ComponentType;
-  readonly component: ComponentType<{ readonly workspace: WorkspaceId; readonly openDiff: (change: GitDiff) => void }>;
+  readonly component: ComponentType<{
+    readonly workspace: WorkspaceId;
+    readonly openDiff: (change: GitDiff) => void;
+    readonly openConversationDiff?: (target: Omit<ConversationChangeTab, "workspace">) => void;
+  }>;
   readonly toolbar?: ComponentType<{ readonly workspace: WorkspaceId }>;
   readonly defaultOpen?: boolean;
 };
 
-/** Registers a tool for the lower sidebar's switcher, with a visibility setting. */
+/** Registers a tool in the Project Items switcher, with a workspace visibility setting. */
 export const SidebarSections = ui.registry<readonly SidebarSection[], readonly SidebarSection[]>("sidebar-sections", {
   version: 1,
 });
@@ -87,6 +91,8 @@ export const RegionMenuActions = ui.registry<readonly RegionMenuAction[], readon
 
 export type RailShortcutItem = {
   readonly id: string;
+  /** Label in the shortcut card's visibility preferences; without it the id is shown. */
+  readonly title?: MessageData;
   /** Below the entries of the shortcut whose kind prefix this is (e.g. "pi.providers."); without it, after all shortcuts. */
   readonly after?: string;
   readonly order?: number;

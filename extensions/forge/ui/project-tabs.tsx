@@ -3,7 +3,7 @@ import { HoverTip } from "./tooltip.tsx";
 import { appendedPath, bool, checkValue, lastName, lit, obj, opt, pathBelow, SessionId, sessionOf, str, union, type ThingId, type WorkspaceId } from "@earendil-works/pi-roam/v1";
 import { MachineId } from "@earendil-works/pi-roam/v1/environments";
 import { Files, type FileContent } from "@earendil-works/pi-roam/v1/files";
-import { ChatBubbleIcon, CloseIcon, DescriptionIcon, ErrorLine, HostedView, TerminalIcon, plugin, useAction, useHeld, usePageSlot, useRegistry, useWorkspace } from "@earendil-works/pi-roam/v1/web";
+import { ChatBubbleIcon, CloseIcon, DescriptionIcon, ErrorLine, HostedView, TerminalIcon, plugin, slotOf, useAction, useHeld, useHost, usePageSlot, useRegistry, useWorkspace } from "@earendil-works/pi-roam/v1/web";
 import { SessionFrame } from "@earendil-works/pi-roam/v1/web/coding";
 import { FilePane } from "@earendil-works/pi-roam/v1/web/files";
 import { CommandScopeProvider, useKeyedCommandScopes, useViewOrder } from "@earendil-works/pi-roam/v1/web/kit";
@@ -56,18 +56,34 @@ export const RuntimeLaunch = plugin("forge.runtime").pageSlot("launch-request", 
   initial: null as { workspace: WorkspaceId; thing: ThingId; id: string } | null,
 });
 
+/** Open or select a conversation in another project's session dock before showing that project. */
+export function useOpenProjectSessionTab() {
+  const host = useHost();
+  return (workspace: WorkspaceId, session: WorkspaceId, title: string) => {
+    slotOf(host, ProjectTabs, projectTabsPart(workspace, "session")).set((state) => openProjectTab(state, sessionTab(session, title)));
+  };
+}
+
+function projectTabsPart(workspace: WorkspaceId | undefined, zone: DockZone) {
+  return zone === "session" ? `session:${workspace ?? ""}` : workspace ?? "";
+}
+
+function sessionTab(workspace: WorkspaceId, title: string): ProjectTab {
+  return { kind: "session", id: `session:${workspace}`, session: sessionOf(workspace), title };
+}
+
+function openProjectTab(state: { tabs: ProjectTab[]; active: string | null }, tab: ProjectTab) {
+  const existing = state.tabs.find((item) => item.id === tab.id ||
+    (item.kind === "session" && tab.kind === "session" && item.session === tab.session));
+  if (!existing) return { tabs: [...state.tabs, tab], active: tab.id };
+  // A new terminal launch replaces the request in its existing tab.
+  if (tab.kind === "terminal") return { tabs: state.tabs.map((item) => item.id === existing.id ? tab : item), active: existing.id };
+  return existing.id === state.active ? state : { ...state, active: existing.id };
+}
+
 export function useProjectTabs(workspace: WorkspaceId | undefined, zone: DockZone = "workspace") {
-  const [state, set] = usePageSlot(ProjectTabs, zone === "session" ? `session:${workspace ?? ""}` : workspace ?? "");
-  const open = useCallback((tab: ProjectTab) => set((previous) => {
-    const existing = previous.tabs.find((item) => item.id === tab.id ||
-      (item.kind === "session" && tab.kind === "session" && item.session === tab.session));
-    if (!existing) return { tabs: [...previous.tabs, tab], active: tab.id };
-    // A new terminal launch replaces the request in its existing tab.
-    const tabs = tab.kind === "terminal"
-      ? previous.tabs.map((item) => item.id === existing.id ? tab : item)
-      : previous.tabs;
-    return { tabs, active: existing.id };
-  }), [set]);
+  const [state, set] = usePageSlot(ProjectTabs, projectTabsPart(workspace, zone));
+  const open = useCallback((tab: ProjectTab) => set((previous) => openProjectTab(previous, tab)), [set]);
   return {
     tabs: state.tabs,
     active: state.tabs.find((tab) => tab.id === state.active),
@@ -83,8 +99,7 @@ export function useProjectTabs(workspace: WorkspaceId | undefined, zone: DockZon
     toggleDiff: (id: string) => set((previous) => ({ ...previous, tabs: previous.tabs.map((tab) =>
       tab.id === id && tab.kind === "file" ? { ...tab, diff: !tab.diff } : tab) })),
     draft: (place: WorkspaceId) => open({ kind: "draft", id: `draft:${crypto.randomUUID()}`, title: "新会话", place }),
-    session: (workspace: WorkspaceId, title: string) =>
-      open({ kind: "session", id: `session:${workspace}`, session: sessionOf(workspace), title }),
+    session: (workspace: WorkspaceId, title: string) => open(sessionTab(workspace, title)),
     started: (id: string, session: SessionId) => set((previous) => {
       if (!previous.tabs.some((tab) => tab.id === id && tab.kind === "draft")) return previous;
       return { ...previous, tabs: previous.tabs.map((tab) => tab.id === id

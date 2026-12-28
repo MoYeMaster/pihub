@@ -15,7 +15,7 @@ import { useProjectTabs } from "./project-tabs.tsx";
 import { SidebarReferenceButton, useAddToChatOption, fileMention } from "./sidebar-chat.tsx";
 import { ui } from "./settings.tsx";
 import { InlineSidebarName, SidebarContextMenu, SidebarRowMenu, type SidebarOption } from "./sidebar-menu.tsx";
-import type { DockZone } from "./dock-splitter.tsx";
+import { type DockZone, visibleDockZone, useDockZoom } from "./dock-splitter.tsx";
 
 export const filesSectionId = "forge.ui.files";
 const ProjectFileWrites = plugin("forge.explorer").component<Record<never, never>>("project-file-writes-v1");
@@ -28,6 +28,7 @@ const sourceOf = ({ directory, name }: Entry) => ({ directory, name });
 
 const ToolState = ui.pageSlot("file-tools-state", { initial: null as { writable: boolean } | null });
 const ToolRequest = ui.pageSlot("file-tools-request", { initial: null as { command: ToolbarCommand } | null });
+const ExpandedFolder = ui.pageSlot("file-expanded-folder", { initial: false as boolean });
 const LastFolder = ui.pageSlot("file-last-folder", {
   initial: null as string | null,
   stored: { version: 1, parse: (value) => typeof value === "string" ? value : null },
@@ -76,6 +77,7 @@ function useFileTree(workspace: WorkspaceId, machine: MachineId, folder: string)
   const writer = files.kind === "ready" ? files.held : undefined;
   const action = useAction(writer);
   const git = useProjectGit();
+  const [zoom] = useDockZoom(workspace);
   const tabs = useProjectTabs(workspace);
   const sessionTabs = useProjectTabs(workspace, "session");
   const updateTabs = (source: string, destination?: string) => {
@@ -142,9 +144,13 @@ function useFileTree(workspace: WorkspaceId, machine: MachineId, folder: string)
       (entry.kind !== "folder" || !pathBelow(entry.path, directory));
   };
   const endDrag = () => { moving.current = undefined; setDrop(undefined); };
-  const openFile = (entry: Entry, zone: DockZone = "workspace") => (zone === "session" ? sessionTabs : tabs).open({
-    kind: "file", id: `file:${machine}:${entry.path}`, title: entry.name, machine, path: entry.path,
-  });
+  const openFile = (entry: Entry, zone: DockZone = "workspace") => {
+    const destination = visibleDockZone(zoom, zone);
+    (destination === "session" ? sessionTabs : tabs).open({
+      kind: "file", id: `file:${machine}:${entry.path}`, title: entry.name, machine, path: entry.path,
+    });
+  };
+  const activePaths = [tabs.active, sessionTabs.active].flatMap((tab) => tab?.kind === "file" && tab.machine === machine ? [tab.path] : []);
   const itemActions = (entry: Entry): SidebarOption[] => writer ? [
     { id: "rename", title: "重命名", Icon: EditIcon, disabled: !writable, run: () => changeEditor({ kind: "rename", entry }) },
     { id: "copy", title: "复制", run: () => setClipboard({ mode: "copy", entry }) },
@@ -153,7 +159,7 @@ function useFileTree(workspace: WorkspaceId, machine: MachineId, folder: string)
   ] : [];
   return {
     workspace, machine, writer, writable, action, editor, changeEditor, attempted, clipboard, deleting, setDeleting,
-    fileActions: itemActions, openFile, drop, git,
+    fileActions: itemActions, openFile, activePaths, drop, git,
     refreshAll: () => refresh.current.forEach((update) => update()),
     selectFolder: setLastFolder,
     restoreCreationFolder(from: string, to: string) {
@@ -279,7 +285,8 @@ function FolderRows({ folder, entry }: { folder: string; entry?: Entry }) {
   const tree = useTree();
   const { workspace, machine } = tree;
   const addToChat = useAddToChatOption();
-  const [open, setOpen] = useState(!entry);
+  const [expanded, setOpen] = usePageSlot(ExpandedFolder, `${workspace}\0${machine}\0${folder}`);
+  const open = !entry || expanded;
   const destination = tree.editor?.kind !== "rename" ? tree.editor?.directory : undefined;
   const relative = destination ? pathBelow(folder, destination) : undefined;
   useEffect(() => { if (relative) setOpen(true); }, [destination, folder]);
@@ -384,6 +391,7 @@ function FileRow({ entry }: { entry: Entry }) {
     <SidebarContextMenu target={{ ...entry, workspace, machine }} items={items}>
       <div className="forge-ui-file-line">
         <HoverTip text={entry.name}><button className="forge-ui-file-row" type="button"
+          aria-current={tree.activePaths.includes(entry.path) || undefined}
           data-forge-file-cut={tree.clipboard?.mode === "move" && tree.clipboard.entry.path === entry.path || undefined}
           onClick={() => tree.openFile(entry)} {...tree.dragProps(entry)}>
           <DescriptionIcon /><span>{entry.name}</span>

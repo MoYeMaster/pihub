@@ -1,0 +1,25 @@
+// Trusted server contributions for resolving and starting a language server.
+
+/** Resolves a document to a project on this device, or declines it. */
+export interface LspProvider {
+	languageId: string;
+	extensions: readonly string[];
+	resolve(input: { workspacePath: string; path: string }, signal: AbortSignal): Promise<LspProject | null>;
+}
+
+/** A project root shared by documents that use the same server instance. */
+export interface LspProject {
+	rootPath: string;
+	launch(signal: AbortSignal): LspLaunch | Promise<LspLaunch>;
+}
+
+/** A server running over stdio or listening on IPv4 loopback, optionally started by the editor. */
+export type LspLaunch = (
+	| { transport: "stdio"; command: string }
+	| { transport: "tcp"; port: number; command?: string }
+) & {
+	args?: readonly string[];
+	env?: Readonly<Record<string, string>>;
+	/** Releases launch resources after the transport closes and the child exits. */
+	dispose?: () => void | Promise<void>;
+};

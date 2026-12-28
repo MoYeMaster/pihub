@@ -4,18 +4,21 @@ import type { ConversationKey } from "@earendil-works/pi-roam/v1/harness";
 import { createPortal, usePageSlot, useRegistry } from "@earendil-works/pi-roam/v1/web";
 import { SessionParts, StepsPane, type StepsSpot } from "@earendil-works/pi-roam/v1/web/transcript";
 import { type ReactNode, useEffect, useState } from "react";
+import type { DockZone } from "./dock-splitter.tsx";
 import { ChatTokenLabels } from "./chat-tokens.tsx";
 import { ChatTimeline } from "./chat-timeline.tsx";
 import { CurrentProject, useProjectTabs } from "./project-tabs.tsx";
 
 type InlineRun = { row: HTMLElement; trigger: HTMLElement; spot: StepsSpot };
 
-export function ChatPresentation({ session, workspace, children }: { session: SessionId; workspace?: WorkspaceId; children: ReactNode }) {
+export function ChatPresentation({ session, workspace, destination = "workspace", children }: {
+  session: SessionId; workspace?: WorkspaceId; destination?: DockZone; children: ReactNode;
+}) {
   const parts = useRegistry(SessionParts);
   const git = useProjectGit();
   const [current] = usePageSlot(CurrentProject);
   const place = workspace ?? current ?? undefined;
-  const tabs = useProjectTabs(place);
+  const tabs = useProjectTabs(place, destination);
   const steps = parts?.find((part) => part.slot === "side" && part.part === StepsPane.part);
   const [root, setRoot] = useState<HTMLDivElement | null>(null);
   const [runs, setRuns] = useState<InlineRun[]>([]);

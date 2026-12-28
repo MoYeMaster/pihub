@@ -12,6 +12,7 @@ export type DialogueRecord = {
 	scope: string;
 	base: string;
 	created: number;
+	title?: string;
 	final?: string;
 	files?: DialogueFile[];
 	additions?: number;
@@ -20,6 +21,7 @@ export type DialogueRecord = {
 };
 type DialogueState = { records: Record<string, DialogueRecord> };
 const dialogueStates = new Map<string, DialogueState>();
+const repairedDialogues = new WeakSet<DialogueState>();
 let dialogueQueue: Promise<void> = Promise.resolve();
 async function isolated<T>(work: () => Promise<T>): Promise<T> {
 	let release!: () => void;
@@ -230,7 +232,7 @@ export async function execute(
 		}
 		return { files, additions, deletions };
 	}
-	const dialogueRead = op === "dialogue-result" || op === "dialogue-list" || op === "dialogue-diff";
+	const dialogueRead = op === "dialogue-result" || op === "dialogue-list" || op === "dialogue-conversations" || op === "dialogue-diff";
 	const dialogueRevert = op === "dialogue-revert-all" || op === "dialogue-revert-file" || op === "dialogue-revert-hunk";
 	const dialogueWrite = op === "dialogue-baseline" || op === "dialogue-finish" || dialogueRevert;
 	if (dialogueRead || dialogueWrite) {
@@ -239,7 +241,40 @@ export async function execute(
 		if (dialogueWrite && (!key || key.length > 300)) throw Error("对话标识无效");
 		return isolated(async () => {
 			const { state, file } = await loadDialogues();
-			const summary = (r: DialogueRecord) => ({ key: r.key, files: r.files, additions: r.additions, deletions: r.deletions, reverts: r.reverts ?? {} });
+			if (!repairedDialogues.has(state)) {
+				repairedDialogues.add(state);
+				if (await repairLateFinishes(state)) await saveDialogues(file, state);
+			}
+			async function repairLateFinishes(current: DialogueState) {
+				let changed = false;
+				const scoped = Object.values(current.records).filter((r) => r.scope === prefix);
+				const groups = new Map<string, DialogueRecord[]>();
+				for (const record of scoped) {
+					if (!record.final) continue;
+					const identity = record.key.slice(0, record.key.lastIndexOf(":"));
+					const group = groups.get(identity);
+					if (group) group.push(record);
+					else groups.set(identity, [record]);
+				}
+				for (const group of groups.values()) {
+					group.sort((left, right) => left.created - right.created);
+					for (let index = 0; index + 1 < group.length; index++) {
+						const record = group[index]!, next = group[index + 1]!;
+						if (!record.final || record.final === next.base) continue;
+						const future = scoped.some((other) => other.created > record.created &&
+							(other.base === record.final || other.final === record.final));
+						if (!future) continue;
+						record.final = next.base;
+						Object.assign(record, await dialogueChanges(record.base, record.final));
+						changed = true;
+					}
+				}
+				return changed;
+			}
+			const summary = (r: DialogueRecord) => ({
+				key: r.key, ...(r.title ? { title: r.title } : {}),
+				files: r.files, additions: r.additions, deletions: r.deletions, reverts: r.reverts ?? {},
+			});
 			async function restoreFile(record: DialogueRecord, item: DialogueFile) {
 				if (item.status === "A") {
 					const target = await env.joinPath([gitRoot, item.path], ctx);
@@ -289,6 +324,33 @@ export async function execute(
 					pending: records.filter((r) => r.final === undefined).map((r) => r.key),
 				};
 			}
+			if (op === "dialogue-conversations") {
+				const dirty = new Set(files.map((file) => file.file));
+				const groups = new Map<string, DialogueRecord[]>();
+				for (const record of Object.values(state.records)) {
+					if (record.scope !== prefix || !record.final) continue;
+					const identity = record.key.slice(0, record.key.lastIndexOf(":"));
+					const group = groups.get(identity);
+					if (group) group.push(record);
+					else groups.set(identity, [record]);
+				}
+				const conversations = [];
+				for (const [identity, group] of groups) {
+					group.sort((left, right) => left.created - right.created);
+					const first = group[0]!, last = group[group.length - 1]!;
+					const changes = first.base === last.final
+						? { files: [] as DialogueFile[], additions: 0, deletions: 0 }
+						: await dialogueChanges(first.base, last.final!);
+					const shown = changes.files.filter((file) => dirty.has(file.path));
+					if (!shown.length) continue;
+					conversations.push({
+						identity, files: shown,
+						additions: shown.reduce((sum, file) => sum + (file.additions ?? 0), 0),
+						deletions: shown.reduce((sum, file) => sum + (file.deletions ?? 0), 0),
+					});
+				}
+				return { conversations };
+			}
 			if (op === "dialogue-result") {
 				const record = state.records[key];
 				return record?.scope === prefix && record.final ? summary(record) : null;
@@ -296,7 +358,8 @@ export async function execute(
 			if (op === "dialogue-baseline") {
 				let record = state.records[key];
 				if (!record) {
-					record = { key, scope: prefix, base: await snapshotTree(), created: Date.now() };
+					const title = text.trim().slice(0, 500);
+					record = { key, scope: prefix, base: await snapshotTree(), created: Date.now(), ...(title ? { title } : {}) };
 					state.records[key] = record;
 					const entries = Object.values(state.records).sort((a, b) => b.created - a.created);
 					for (const old of entries.slice(200)) delete state.records[old.key];
@@ -308,7 +371,12 @@ export async function execute(
 				const record = state.records[key];
 				if (!record || record.scope !== prefix) return null;
 				if (!record.final) {
-					record.final = await snapshotTree();
+					const identity = key.slice(0, key.lastIndexOf(":"));
+					const next = Object.values(state.records)
+						.filter((other) => other !== record && other.scope === prefix && other.created > record.created &&
+							other.key.slice(0, other.key.lastIndexOf(":")) === identity)
+						.sort((left, right) => left.created - right.created)[0];
+					record.final = next?.base ?? await snapshotTree();
 					Object.assign(record, await dialogueChanges(record.base, record.final));
 					await saveDialogues(file, state);
 				}

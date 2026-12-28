@@ -1,4 +1,4 @@
-// A full page proves optional Git presentation and native fallbacks across real plugin switches.
+// A full page proves the sidebar's native views and optional Git presentation across real plugin switches.
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { writeFile } from "node:fs/promises";
@@ -7,8 +7,9 @@ import { it, type TestContext } from "node:test";
 import { fileURLToPath } from "node:url";
 import { BACKGROUND_CONTEXT as context, type PluginName } from "@earendil-works/pi-roam/v1";
 import { CodingApp, Project } from "@earendil-works/pi-roam/v1/coding";
+import { SessionWorkspace } from "@earendil-works/pi-roam/v1/sessions";
 import { makeWorkspace, ServerCommands, ServerRuntime, Things } from "@earendil-works/pi-roam/v1/server";
-import { BROWSER_SKIP, DESKTOP, ids, openPage, owner, targetPath, type TestServer } from "@earendil-works/pi-roam/v1/testing";
+import { BROWSER_SKIP, type Browser, DESKTOP, ids, openPage, owner, targetPath, type TestServer } from "@earendil-works/pi-roam/v1/testing";
 
 const ui = fileURLToPath(new URL("../", import.meta.url));
 const git = process.env.FORGE_GIT_TEST_PLUGIN;
@@ -19,10 +20,127 @@ const row = `${files} .forge-ui-file-row`;
 const preview = '.forge-ui-file-preview[aria-label="sample.txt"]';
 const branch = '[aria-label^="切换 Git 分支："]';
 const badge = `${files} [data-git-mark="added"]`;
+const activity = (id: string) => `[data-forge-activity="${id}"]`;
+const panel = (id: string) => `[data-forge-activity-panel="${id}"]:not([hidden])`;
+const nativePlugins = `${panel("plugins")} [data-chrome-plugins]`;
+
+async function openFiles(browser: Browser) {
+	await browser.click(activity("files"));
+	await browser.wait(`document.querySelector('${panel("files")} ${row}') !== null`);
+}
+
+it("opens native plugin details in their activity pane without leaving the project", { skip: BROWSER_SKIP, timeout: 20000 }, async (test) => {
+	const { browser, path, open } = await projectPage(test, []);
+	await open(path);
+	const address = await browser.evaluate("location.href");
+	await browser.click(activity("plugins"));
+	await browser.wait(`document.querySelector(${JSON.stringify(nativePlugins)}) !== null`);
+	await browser.click(`${nativePlugins} a[href*="/plugin/forge.ui?"]`);
+	await browser.wait(`document.querySelector('${panel("plugins")} [data-chrome-plugin-view]') !== null`);
+	assert.equal(await browser.evaluate("location.href"), address);
+	await browser.click(`${panel("plugins")} [data-chrome-plugin-up]`);
+	await browser.wait(`document.querySelector(${JSON.stringify(nativePlugins)}) !== null`);
+	await browser.click(activity("files"));
+	await browser.wait(`document.querySelector('${panel("files")} ${row}') !== null`);
+});
+
+it("configures activity bar and shortcut card visibility in workspace layout settings", {
+	skip: BROWSER_SKIP, timeout: 25000,
+}, async (test) => {
+	const { browser, path, open } = await projectPage(test, []);
+	await open(path);
+	await browser.click('.forge-ui-foot [aria-label="设置"]');
+	await browser.wait(`[...document.querySelectorAll('[role="menuitem"]')].some((item) => item.textContent.trim() === "工作台布局")`);
+	await browser.evaluate(`([...document.querySelectorAll('[role="menuitem"]')].find((item) => item.textContent.trim() === "工作台布局")?.click(), true)`);
+	await browser.wait(`document.querySelector('[data-forge-activity-visibility="conversations"]') !== null`);
+	await browser.click('[data-forge-activity-visibility="conversations"]');
+	await browser.wait(`document.querySelector('[data-forge-activity="conversations"]') === null`);
+	await browser.click('[data-forge-shortcut-visibility="pi.radius."]');
+	await browser.click('.forge-ui-settings-frame [data-sheet-close]');
+	await browser.wait(`document.querySelector('[data-forge-settings-page="layout"]') === null`);
+	await browser.click('.forge-ui-settings-frame [data-sheet-close]');
+	await browser.wait(`document.querySelector('[data-forge-settings-page]') === null`);
+	await browser.click('.forge-ui-foot [aria-label="快捷条目"]');
+	await browser.wait(`document.querySelector('.forge-ui-shortcut-card') !== null`);
+	assert.equal(await browser.evaluate(`document.querySelector('.forge-ui-shortcut-card [data-forge-menu-area="shortcut-group"][data-forge-menu-id="pi.radius."]') === null`), true);
+});
+
+it("shows the project root heading without a collapse control", { skip: BROWSER_SKIP, timeout: 20000 }, async (test) => {
+	const { browser, path, open } = await projectPage(test, []);
+	await open(path);
+	assert.equal(await browser.evaluate(`document.querySelector('[data-forge-activity-panel="items"] .forge-ui-rail-pane-title')?.textContent === "Git optional" && document.querySelector('[data-forge-activity-panel="items"] .forge-ui-rail-pane-toggle') === null`), true);
+});
+
+it("toggles the sidebar by pressing the active activity bar button again", { skip: BROWSER_SKIP, timeout: 20000 }, async (test) => {
+	const { browser, path, open } = await projectPage(test, []);
+	await open(path);
+	await openFiles(browser);
+	await browser.click(activity("files"));
+	await browser.wait(`document.querySelector('[data-coding-sidebar][data-collapsed]') !== null`);
+	await browser.click(activity("files"));
+	await browser.wait(`document.querySelector('[data-coding-sidebar]:not([data-collapsed])') !== null && document.querySelector('${panel("files")} ${row}') !== null`);
+});
+
+it("keeps activity bar destinations usable while the sidebar is collapsed", { skip: BROWSER_SKIP, timeout: 20000 }, async (test) => {
+	const { browser, path, open } = await projectPage(test, []);
+	await open(path);
+	await browser.click('button[aria-label="收起侧边栏"]');
+	await browser.wait(`document.querySelector('[data-coding-sidebar][data-collapsed] [data-forge-activity="files"]') !== null`);
+	assert.equal(await browser.evaluate(`document.querySelector('[data-title-bar] [data-coding-title]') === null`), true);
+	assert.equal(await browser.evaluate(`(() => { const button = document.querySelector('[data-coding-sidebar][data-collapsed] [data-forge-activity="files"]'); const box = button.getBoundingClientRect(); const hit = document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2); return box.width > 0 && (hit === button || button.contains(hit)); })()`), true);
+	await browser.click(activity("files"));
+	await browser.wait(`document.querySelector('[data-coding-sidebar]:not([data-collapsed])') !== null && document.querySelector('${panel("files")} ${row}') !== null`);
+});
+
+it("shows a new session's actual name as its routed tab title", { skip: BROWSER_SKIP, timeout: 30000 }, async (test) => {
+	const { browser, server, as, project, open } = await projectPage(test, []);
+	const target = await server.host.root(async (ctx) => {
+		const things = await ctx.get(Things, {});
+		const pi = await things.pi({}, ctx);
+		const { workspace } = await makeWorkspace(things, SessionWorkspace, {
+			workspace: project, name: "Named session", input: {}, by: { kind: "person", person: as.person },
+		}, ctx);
+		return targetPath([pi, project, workspace], { kind: "workspace", workspace }, { kind: "app", app: CodingApp });
+	}, context);
+	await open(target);
+	await browser.wait(`document.querySelector('[data-zone="session"] .forge-ui-tab button[role="tab"] span')?.textContent === "Named session"`);
+});
+
+it("keeps fullscreen state after closing all tabs", { skip: BROWSER_SKIP, timeout: 20000 }, async (test) => {
+	const { browser, path, open } = await projectPage(test, []);
+	await open(path);
+	await browser.click('button[aria-label="全屏该标签页"]');
+	await browser.wait(`document.querySelector('.forge-ui-start-dock[data-zoom="session"]') !== null`);
+	await browser.click('button[aria-label="关闭 聊天"]');
+	await browser.wait(`document.querySelector('.forge-ui-start-dock[data-zoom="session"]') !== null && document.querySelector('.forge-ui-start-dock [role="tab"]') === null`);
+	await browser.reload();
+	await browser.wait(`document.querySelector('.forge-ui-start-dock[data-zoom="session"]') !== null`);
+});
+
+it("remembers a fullscreen tab after reloading", { skip: BROWSER_SKIP, timeout: 20000 }, async (test) => {
+	const { browser, path, open } = await projectPage(test, []);
+	await open(path);
+	await browser.click('button[aria-label="全屏该标签页"]');
+	await browser.wait(`document.querySelector('.forge-ui-start-dock[data-zoom="session"]') !== null`);
+	await browser.reload();
+	await browser.wait(`document.querySelector('.forge-ui-start-dock[data-zoom="session"]') !== null`);
+});
+
+it("opens file links in the visible fullscreen tab zone", { skip: BROWSER_SKIP, timeout: 20000 }, async (test) => {
+	const { browser, path, open } = await projectPage(test, []);
+	await open(path);
+	await browser.click('button[aria-label="全屏该标签页"]');
+	await browser.wait(`document.querySelector('.forge-ui-start-dock[data-zoom="session"]') !== null`);
+	await openFiles(browser);
+	await browser.click(row);
+	await browser.wait(`document.querySelector('[data-zone="session"] .forge-ui-file-preview[aria-label="sample.txt"] pre')?.textContent === "first\\n"`);
+	assert.equal(await browser.evaluate(`document.querySelector('[data-zone="workspace"] [data-forge-project-tab="file"]') === null`), true);
+});
 
 it("opens and refreshes a project file with no Git plugin", { skip: BROWSER_SKIP, timeout: 20000 }, async (test) => {
 	const { browser, path, open, sample } = await projectPage(test, []);
 	await open(path);
+	await openFiles(browser);
 	await browser.click(row);
 	await browser.wait(`document.querySelector(${JSON.stringify(`${preview} pre`)})?.textContent === "first\\n"`);
 	await writeFile(sample, "second\n");
@@ -39,6 +157,7 @@ it("keeps file browsing but withdraws writes when Explorer is switched off", {
 	assert.ok(explorer);
 	const { browser, server, path, open } = await projectPage(test, [explorer]);
 	await open(path);
+	await openFiles(browser);
 	await browser.wait(`document.querySelector(${JSON.stringify(`${createFile}:enabled`)}) !== null`);
 	await switchPlugin(server, ids.plugin("forge.explorer"), false);
 	await browser.wait(`document.querySelector(${JSON.stringify(`${createFile}:disabled`)}) !== null`);
@@ -54,17 +173,16 @@ it("composes Git contributions without coupling either plugin's switch", {
 	const { browser, server, path, open } = await projectPage(test, [git]);
 	execFileSync("git", ["init", "--initial-branch=main"], { cwd: server.home });
 	await open(path);
+	await openFiles(browser);
 	await browser.wait(`document.querySelector(${JSON.stringify(branch)}) !== null && document.querySelector(${JSON.stringify(badge)}) !== null`);
-	await browser.click('[aria-label="切换侧栏工具"]');
-	const menu = '[role="menu"][data-open] [role="menuitem"]';
-	const gitItem = `[...document.querySelectorAll(${JSON.stringify(menu)})].find((item) => item.textContent.trim() === "Git 管理")`;
-	await browser.wait(`${gitItem} !== undefined`);
-	const itemId = await browser.evaluate<string>(`${gitItem}.id`);
-	await browser.click(`[id=${JSON.stringify(itemId)}]`);
-	await browser.wait(`document.querySelector('[data-forge-sidebar-section="forge.git.sidebar"]:not([hidden])') !== null`);
+	await browser.click(activity("git"));
+	const gitPanel = `${panel("git")} [data-forge-sidebar-section="forge.git.sidebar"]`;
+	await browser.wait(`document.querySelector(${JSON.stringify(gitPanel)}) !== null`);
 
 	await switchPlugin(server, ids.plugin("forge.git"), false);
-	await browser.wait(`document.querySelector(${JSON.stringify(`${files}:not([hidden]) .forge-ui-file-row`)}) !== null && document.querySelector(${JSON.stringify(branch)}) === null`);
+	await browser.wait(`document.querySelector(${JSON.stringify(gitPanel)}) === null && document.querySelector(${JSON.stringify(branch)}) === null`);
+	await browser.click(activity("files"));
+	await browser.wait(`document.querySelector(${JSON.stringify(`${panel("files")} ${row}`)}) !== null`);
 	await browser.click(row);
 	await browser.wait(`document.querySelector(${JSON.stringify(`${preview} pre`)})?.textContent === "first\\n"`);
 
@@ -93,13 +211,13 @@ async function projectPage(test: TestContext, otherPlugins: readonly string[]) {
 	}
 	const sample = join(page.server.home, "sample.txt");
 	await writeFile(sample, "first\n");
-	const path = await page.server.host.root(async (ctx) => {
+	const { path, root, project } = await page.server.host.root(async (ctx) => {
 		const things = await ctx.get(Things, {});
 		const pi = await things.pi({}, ctx);
 		const { workspace } = await makeWorkspace(things, Project, {
 			workspace: pi, name: "Git optional", input: { folder: page.server.home }, by: { kind: "person", person: page.as.person },
 		}, ctx);
-		return targetPath([pi, workspace], { kind: "workspace", workspace }, { kind: "app", app: CodingApp });
+		return { path: targetPath([pi, workspace], { kind: "workspace", workspace }, { kind: "app", app: CodingApp }), root: pi, project: workspace };
 	}, context);
 	await page.browser.call("Page.addScriptToEvaluateOnNewDocument", { source: `
 		window.forgeLoadFailures = [];
@@ -110,7 +228,7 @@ async function projectPage(test: TestContext, otherPlugins: readonly string[]) {
 			report(...args);
 		};
 	` });
-	return { ...page, path, sample, async open(address: string) {
+	return { ...page, path, root, project, sample, async open(address: string) {
 		await page.open(address);
 		await page.browser.wait("window.forgeLoadFailures.length > 0 || document.querySelector('.forge-ui-rail') !== null");
 		assert.deepEqual(await page.browser.evaluate("window.forgeLoadFailures"), []);

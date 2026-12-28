@@ -130,7 +130,7 @@ export function SettingsLinkPolicy() {
       const link = event.composedPath().find((part) => part instanceof HTMLAnchorElement);
       if (!link || (link.target && link.target !== "_self") || link.hasAttribute("download")) return;
       const page = destination(new URL(link.href));
-      if (!page) return;
+      if (!page || (page.kind === "plugins" && link.closest("[data-forge-sidebar-plugins]"))) return;
       event.preventDefault();
       showSettings(page);
     };

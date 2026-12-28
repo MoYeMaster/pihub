@@ -50,14 +50,14 @@ export function StartDock({ rail, place }: {
       screen.style.removeProperty("--forge-workspace-width");
     };
   }, [screen, width.width]);
-  const zoomed = width.drag ? width.drag.zone : savedZoom ?? undefined;
+  const savedZone = savedZoom === "floating" ? undefined : savedZoom ?? undefined;
+  const zoomed = width.drag ? width.drag.zone : savedZone;
   useEscapeZoom(screen !== null && zoomed !== undefined, useCallback(() => setSavedZoom(null), [setSavedZoom]));
   if (!screen) return null;
   const expand = (zone: DockZone | undefined) => setSavedZoom(zone ?? null);
   const closeChat = () => {
     setChatClosed(true);
     if (!left.active) left.select(left.tabs.at(-1)?.id ?? null);
-    if (!left.tabs.length && zoomed === "session") expand(undefined);
   };
   const reopenChat = () => { setChatClosed(false); left.select(null); };
   return createPortal(
@@ -108,10 +108,7 @@ export function StartDock({ rail, place }: {
         <NewTabMenu label="添加工作区标签" toolbar creation={rightCreation} />
         {(right.active || zoomed === "workspace") && <TabToolbar zoomed={zoomed === "workspace"}
           onZoom={() => expand(zoomed === "workspace" ? undefined : "workspace")}
-          onClose={right.active ? () => {
-            right.close(right.active!.id);
-            if (right.tabs.length <= 1 && zoomed === "workspace") expand(undefined);
-          } : undefined}>
+          onClose={right.active ? () => right.close(right.active!.id) : undefined}>
             {right.active?.kind === "file" && <ProjectFileActions workspace={place} tab={right.active}
               toggle={() => { if (right.active) right.toggleDiff(right.active.id); }} />}
             {isConversationTab(right.active) && <ChatActions place={place}

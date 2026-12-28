@@ -5,14 +5,23 @@ import { DOCK_WIDTH_MAX, DOCK_WIDTH_MIN, ui, useSaveLayoutSettings } from "./set
 
 export type DockZone = "session" | "workspace";
 type SplitPosition = { width: number; zone?: DockZone };
+export type DockZoom = DockZone | "floating";
 
-const DockZoom = ui.pageSlot<DockZone | null>("dock-zoom", {
+const DockZoomSlot = ui.pageSlot<DockZoom | null>("dock-zoom", {
   initial: null,
-  stored: { version: 1, parse: (value) => value === "session" || value === "workspace" ? value : null },
+  stored: {
+    version: 1,
+    parse: (value) => value === "session" || value === "workspace" || value === "floating" ? value : null,
+  },
 });
 
 export function useDockZoom(workspace?: WorkspaceId) {
-  return usePageSlot(DockZoom, workspace ?? "default");
+  return usePageSlot(DockZoomSlot, workspace ?? "default");
+}
+
+/** Open a new tab in the fullscreen zone when its preferred zone is hidden. */
+export function visibleDockZone(zoom: DockZoom | null | undefined, preferred: DockZone): DockZone {
+  return zoom === "session" || zoom === "workspace" ? (zoom !== preferred ? zoom : preferred) : preferred;
 }
 
 export function useDockWidth(workspace?: WorkspaceId) {

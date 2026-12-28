@@ -7,7 +7,11 @@ import type { ComponentType, ReactNode } from "react";
 export type GitDiff = { readonly path: string; readonly mode: string };
 export type ProjectFileTarget = { readonly workspace: WorkspaceId; readonly machine: MachineId; readonly path: string };
 export type ProjectScope = { readonly workspace: WorkspaceId };
-export type SidebarProps = ProjectScope & { readonly openDiff: (change: GitDiff) => void };
+export type ConversationTab = { readonly workspace: WorkspaceId; readonly record: string; readonly file?: string; readonly title?: string };
+export type SidebarProps = ProjectScope & {
+	readonly openDiff: (change: GitDiff) => void;
+	readonly openConversationDiff?: (target: Omit<ConversationTab, "workspace">) => void;
+};
 type SidebarSection = {
 	readonly id: string;
 	readonly title: MessageData;
@@ -16,7 +20,6 @@ type SidebarSection = {
 	readonly toolbar?: ComponentType<ProjectScope>;
 	readonly defaultOpen?: boolean;
 };
-type ConversationTab = { readonly workspace: WorkspaceId; readonly record: string; readonly file?: string; readonly title?: string };
 type ProjectGitUiEntry = {
 	readonly Watch: ComponentType<ProjectScope>;
 	readonly Branch: ComponentType<ProjectScope & { readonly openSettings: () => void }>;
@@ -29,5 +32,6 @@ type ProjectGitUiEntry = {
 	readonly ConversationDiff: ComponentType<{ readonly workspace: WorkspaceId; readonly record: string; readonly file?: string }>;
 };
 
-export type GitWorkbenchProps = { readonly children: (offer: { git: ProjectGitUiEntry; sidebar: SidebarSection }) => ReactNode };
-export const GitWorkbench = plugin("forge.git").component<GitWorkbenchProps>("workbench-v1");
+export type GitWorkbenchOffer = { readonly git: ProjectGitUiEntry; readonly sidebar: SidebarSection; readonly changes: SidebarSection };
+export type GitWorkbenchProps = { readonly children: (offer: GitWorkbenchOffer) => ReactNode };
+export const GitWorkbench = plugin("forge.git").component<GitWorkbenchProps>("workbench-v2");

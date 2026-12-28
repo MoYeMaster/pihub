@@ -3,7 +3,7 @@ import type { ManagedRow, WorkspaceId } from "@earendil-works/pi-roam/v1";
 import { McpServerKind } from "@earendil-works/pi-roam/v1/mcp";
 import { ModelProvider } from "@earendil-works/pi-roam/v1/providers";
 import {
-  AddIcon, AddThing, ChevronRightIcon, NeurologyIcon, PersonIcon, PiMark, PlugConnectIcon, Settings, SettingsIcon,
+  AddIcon, AddThing, ChevronRightIcon, LayersIcon, NeurologyIcon, PersonIcon, PiMark, PlugConnectIcon, Popover, Settings, SettingsIcon,
   useKindIcon, useLinks, useNames, usePageSlot, useRegistry, useWorkspace,
 } from "@earendil-works/pi-roam/v1/web";
 import { MeModalRoute } from "@earendil-works/pi-roam/v1/web/chrome";
@@ -15,8 +15,10 @@ import { shortcuts, useGlobalShortcutCatalog } from "./global-shortcut-catalog.t
 import { ui, useLayoutSettings } from "./settings.tsx";
 import { ShortcutThingMenu } from "./shortcut-thing-menu.tsx";
 import { RegionContextMenu } from "./context-menu.tsx";
+import { HoverTip } from "./tooltip.tsx";
 
 const icons = [NeurologyIcon, () => <PiMark size={16} />, PlugConnectIcon];
+type ShortcutKind = "providers" | "mcp";
 const OpenShortcuts = ui.pageSlot("expanded-shortcuts", {
   initial: [] as string[],
   stored: {
@@ -27,18 +29,42 @@ const OpenShortcuts = ui.pageSlot("expanded-shortcuts", {
   },
 });
 
-export function GlobalShortcuts({ id, hidden }: { id: string; hidden: boolean }) {
+export function RailShortcuts() {
+  const [adding, setAdding] = useState<{ workspace: WorkspaceId; kind: ShortcutKind }>();
+  return (<>
+    <Popover.Root>
+      <HoverTip text="快捷条目" side="inline-end">
+        <Popover.Trigger className="forge-ui-icon" aria-label="快捷条目"><LayersIcon /></Popover.Trigger>
+      </HoverTip>
+      <Popover.Portal>
+        <Popover.Positioner side="top" align="start" sideOffset={6}>
+          <Popover.Popup className="forge-ui-shortcut-card">
+            <Popover.Title className="forge-ui-activity-heading">快捷条目</Popover.Title>
+            <GlobalShortcuts add={(workspace, kind) => setAdding({ workspace, kind })} />
+          </Popover.Popup>
+        </Popover.Positioner>
+      </Popover.Portal>
+    </Popover.Root>
+    {adding && <AddThing workspace={adding.workspace}
+      kind={adding.kind === "providers" ? ModelProvider : undefined}
+      start={adding.kind === "mcp" ? { kind: McpServerKind.name } : undefined}
+      onClose={() => setAdding(undefined)} onAdded={() => setAdding(undefined)} />}
+  </>);
+}
+
+function GlobalShortcuts({ add }: { add: (workspace: WorkspaceId, kind: ShortcutKind) => void }) {
   const [settings] = useLayoutSettings();
   const catalog = useGlobalShortcutCatalog();
   return catalog.workspace
-    ? <ShortcutTree id={id} hidden={hidden} workspace={catalog.workspace} enabled={settings.shortcuts}
-        pinned={settings.pinnedGlobal ?? []} catalog={catalog} />
-    : <div id={id} hidden />;
+    ? <ShortcutTree workspace={catalog.workspace} enabled={settings.shortcuts} pinned={settings.pinnedGlobal}
+        hiddenExtras={settings.hiddenShortcutExtras} catalog={catalog} add={add} />
+    : <p className="forge-ui-project-status">正在读取快捷条目…</p>;
 }
 
-function ShortcutTree({ id: regionId, hidden, workspace, enabled, pinned, catalog }: {
-  id: string; hidden: boolean;
-  workspace: WorkspaceId; enabled: readonly boolean[]; pinned: readonly string[]; catalog: ReturnType<typeof useGlobalShortcutCatalog>;
+function ShortcutTree({ workspace, enabled, pinned, hiddenExtras, catalog, add: addEntry }: {
+  workspace: WorkspaceId; enabled: readonly boolean[]; pinned: readonly string[]; hiddenExtras: readonly string[];
+  catalog: ReturnType<typeof useGlobalShortcutCatalog>;
+  add: (workspace: WorkspaceId, kind: ShortcutKind) => void;
 }) {
   const info = useWorkspace(workspace, ["makes"] as const);
   const links = useLinks();
@@ -47,9 +73,9 @@ function ShortcutTree({ id: regionId, hidden, workspace, enabled, pinned, catalo
   const iconFor = useKindIcon();
   const railRows = useRegistry(CodingRailRows);
   const extras = [...(useRegistry(RailShortcutItems) ?? [])].toSorted((a, b) => (a.order ?? 100) - (b.order ?? 100));
+  const shownExtras = extras.filter(({ id }) => !hiddenExtras.includes(id));
   const id = useId();
   const [expanded, setExpanded] = usePageSlot(OpenShortcuts);
-  const [adding, setAdding] = useState<"providers" | "mcp">();
   const makes = info.kind === "ready" ? info.held.data.makes : [];
   const toggle = (key: string) => setExpanded((previous) =>
     previous.includes(key) ? previous.filter((entry) => entry !== key) : [...previous, key]);
@@ -68,7 +94,7 @@ function ShortcutTree({ id: regionId, hidden, workspace, enabled, pinned, catalo
   };
   const overviews = new Set(catalog.overviews.filter(({ id }) => pinned.includes(id)).map(({ part }) => part));
   return (
-    <div className="forge-ui-shortcuts" id={regionId} aria-label="固定条目" data-forge-menu-workspace={workspace} hidden={hidden}>
+    <div className="forge-ui-shortcuts" data-forge-menu-workspace={workspace}>
       {shortcuts.map(({ label, prefix }, index) => {
         if (!enabled[index]) return null;
         const Icon = icons[index];
@@ -82,7 +108,7 @@ function ShortcutTree({ id: regionId, hidden, workspace, enabled, pinned, catalo
             <RegionContextMenu target={{ area: "shortcut-group", id: prefix, name: label, workspace }} items={[
               { id: "toggle", title: open ? "收起" : "展开", run: () => toggle(prefix) },
               ...(add ? [{ id: "add", title: add === "providers" ? "添加模型供应商…" : "添加 MCP 服务…",
-                Icon: AddIcon, run: () => setAdding(add) }] : []),
+                Icon: AddIcon, run: () => addEntry(workspace, add) }] : []),
             ]} render={<button
               type="button"
               className="forge-ui-shortcut"
@@ -97,13 +123,13 @@ function ShortcutTree({ id: regionId, hidden, workspace, enabled, pinned, catalo
             </RegionContextMenu>
             <div id={children} className="forge-ui-shortcut-children" hidden={!open}>
               {open && entries.map(item)}
-              {open && add && <Button hierarchy="tertiary" iconStart={<AddIcon />} onClick={() => setAdding(add)}>
+              {open && add && <Button hierarchy="tertiary" iconStart={<AddIcon />} onClick={() => addEntry(workspace, add)}>
                 {add === "providers" ? "添加模型供应商…" : "添加 MCP 服务…"}
               </Button>}
               {open && !add && entries.length === 0 && (
                 <span className="forge-ui-shortcut-empty">{catalog.loading ? "正在加载…" : "暂无条目"}</span>
               )}
-              {open && extras.filter((item) => item.after === prefix).map(({ id: key, component: Extra }) =>
+              {open && shownExtras.filter((item) => item.after === prefix).map(({ id: key, component: Extra }) =>
                 <Extra key={key} workspace={workspace} />,
               )}
             </div>
@@ -137,13 +163,9 @@ function ShortcutTree({ id: regionId, hidden, workspace, enabled, pinned, catalo
       </div>}
       {pinned.includes("global") && <a className="forge-ui-shortcut-entry" data-forge-menu-area="shortcut-item" data-forge-menu-id="global"
         href={links.href({ kind: "workspace", workspace }, { kind: "settings" })}><SettingsIcon />全局设置</a>}
-      {extras.filter((item) => !item.after || !shortcuts.some(({ prefix }) => prefix === item.after)).map(
+      {shownExtras.filter((item) => !item.after || !shortcuts.some(({ prefix }) => prefix === item.after)).map(
         ({ id: key, component: Extra }) => <Extra key={key} workspace={workspace} />,
       )}
-      {adding && <AddThing workspace={workspace}
-        kind={adding === "providers" ? ModelProvider : undefined}
-        start={adding === "mcp" ? { kind: McpServerKind.name } : undefined}
-        onClose={() => setAdding(undefined)} onAdded={() => setAdding(undefined)} />}
     </div>
   );
 }

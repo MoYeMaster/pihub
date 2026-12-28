@@ -11,7 +11,7 @@ import { type ReactNode, useCallback, useEffect, useState } from "react";
 import { NewTabKinds, type NewTabKind } from "./contract.web.ts";
 import { RuntimeLaunch, useProjectTabs } from "./project-tabs.tsx";
 import { ConversationPicker } from "./chat-actions.tsx";
-import type { DockZone } from "./dock-splitter.tsx";
+import { type DockZone, visibleDockZone, useDockZoom } from "./dock-splitter.tsx";
 
 const runtimeKind = "forge.runtime.panel" as KindName;
 const board: NewTabKind = { kind: BoardKind.name };
@@ -52,7 +52,8 @@ export function useNewTabs(workspace?: WorkspaceId, zone?: DockZone, showMainCha
   const hasHostedView = useTabViewKind();
   const hasRuntimeTab = useRegistry(ThingPages)?.has(runtimeKind);
   const registered = useRegistry(NewTabKinds) ?? [];
-  const projectTabs = useProjectTabs(workspace, zone);
+  const [zoom] = useDockZoom(workspace);
+  const projectTabs = useProjectTabs(workspace, zone ?? visibleDockZone(zoom, "workspace"));
   const [, setRuntimeLaunch] = usePageSlot(RuntimeLaunch);
   const [adding, setAdding] = useState<{ workspace: WorkspaceId; kind?: KindName }>();
   const [addedThing, setAddedThing] = useState<{ workspace: WorkspaceId; thing: ThingId }>();

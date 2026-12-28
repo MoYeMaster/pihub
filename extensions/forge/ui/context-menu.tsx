@@ -80,8 +80,8 @@ const regions = [
   [".forge-ui-foot", "sidebar-footer"],
   ["[data-coding-sidebar], .forge-ui-rail", "sidebar"],
   ["[data-title-bar]", "title-bar"],
-  ["[data-forge-settings-page] :is([role=row], a, button)", "settings-item"],
-  ["[data-forge-settings-page], .forge-ui-settings-frame", "settings"],
+  [":is([data-forge-settings-page], [data-forge-sidebar-plugins]) :is([role=row], a, button)", "settings-item"],
+  ["[data-forge-settings-page], [data-forge-sidebar-plugins], .forge-ui-settings-frame", "settings"],
   ["[role=dialog], [role=alertdialog]", "dialog"],
   ["[role=tabpanel], .forge-ui-dock-surface, .forge-ui-dock, .forge-ui-start-dock, [data-coding-start], [data-coding-project]", "workspace"],
 ] as const;

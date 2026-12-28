@@ -1,5 +1,6 @@
+import type { WorkspaceId } from "@earendil-works/pi-roam/v1";
 import { ChevronRightIcon, usePageSlot } from "@earendil-works/pi-roam/v1/web";
-import { type CSSProperties, type ReactNode, useId, useRef, useState } from "react";
+import { type CSSProperties, type ReactNode, useId, useLayoutEffect, useRef, useState } from "react";
 import { ui } from "./settings.tsx";
 
 type RailLayout = { split: number; upperClosed: boolean; lowerClosed: boolean };
@@ -23,14 +24,16 @@ const min = 18;
 const max = 82;
 const clamp = (value: number) => Math.max(min, Math.min(max, Math.round(value)));
 
-export function RailSplit({ title, upper, upperActions, upperTools, titleMenu, lower, tools }: {
+export function RailSplit({ title, workspace, ready, upper, upperActions, upperTools, titleMenu, lower, tools }: {
   title: string;
+  workspace: WorkspaceId;
+  ready: boolean;
   upper: ReactNode;
   upperActions: ReactNode;
   upperTools?: ReactNode;
   titleMenu?: (trigger: ReactNode) => ReactNode;
   lower: ReactNode;
-  tools: { id?: string; title: string; toolbar?: ReactNode; switcher: (show: () => void) => ReactNode };
+  tools: { id?: string; title: string; toolbar?: ReactNode; switcher: (show: () => void) => ReactNode } | null;
 }) {
   const [layout, save] = usePageSlot(RailLayoutSlot);
   const [preview, setPreview] = useState<number>();
@@ -38,7 +41,15 @@ export function RailSplit({ title, upper, upperActions, upperTools, titleMenu, l
   const dragged = useRef(layout.split);
   const upperId = useId();
   const lowerId = useId();
-  const { upperClosed, lowerClosed } = layout;
+  const upperClosed = tools !== null && layout.upperClosed;
+  const lowerClosed = tools === null || layout.lowerClosed;
+  const upperScroll = useRef<HTMLDivElement>(null);
+  const scrollByProject = useRef(new Map<WorkspaceId, number>());
+  useLayoutEffect(() => {
+    if (ready && !upperClosed && upperScroll.current) {
+      upperScroll.current.scrollTop = scrollByProject.current.get(workspace) ?? 0;
+    }
+  }, [ready, workspace, upperClosed]);
   const open = !upperClosed && !lowerClosed;
   const split = preview ?? layout.split;
   const setSplit = (next: number) => save((previous) => ({ ...previous, split: next }));
@@ -49,24 +60,30 @@ export function RailSplit({ title, upper, upperActions, upperTools, titleMenu, l
       setPreview(dragged.current);
     }
   };
-  const upperToggle = (
-    <button className="forge-ui-rail-pane-toggle" type="button" aria-controls={upperId} aria-expanded={!upperClosed}
-      onClick={() => save((previous) => ({ ...previous, upperClosed: !previous.upperClosed }))}>
-      <ChevronRightIcon /><span>{title}</span>
-    </button>
-  );
+  const upperTitle = tools === null
+    ? <div className="forge-ui-rail-pane-title"><span>{title}</span></div>
+    : (
+      <button className="forge-ui-rail-pane-toggle" type="button" aria-controls={upperId} aria-expanded={!upperClosed}
+        onClick={() => save((previous) => ({ ...previous, upperClosed: !previous.upperClosed }))}>
+        <ChevronRightIcon /><span>{title}</span>
+      </button>
+    );
   return (
     <div className="forge-ui-rail-panes" ref={panes} data-upper-closed={upperClosed || undefined}
-      data-lower-closed={lowerClosed || undefined}
+      data-lower-closed={lowerClosed || undefined} data-single={tools === null || undefined}
       style={{ "--forge-rail-upper": `${split}fr`, "--forge-rail-lower": `${100 - split}fr` } as CSSProperties}>
       <section className="forge-ui-rail-pane" aria-label="项目内容">
         <div className="forge-ui-rail-pane-head">
-          {titleMenu ? titleMenu(upperToggle) : upperToggle}
+          {titleMenu ? titleMenu(upperTitle) : upperTitle}
           {!upperClosed && upperTools}
         </div>
         <div hidden={upperClosed}>{upperActions}</div>
-        <div className="forge-ui-rail-pane-body" id={upperId} hidden={upperClosed} data-coding-rail-scroll="">{upper}</div>
+        <div className="forge-ui-rail-pane-body" id={upperId} hidden={upperClosed} data-coding-rail-scroll=""
+          key={workspace} ref={upperScroll} onScroll={(event) => {
+            if (ready && !upperClosed) scrollByProject.current.set(workspace, event.currentTarget.scrollTop);
+          }}>{upper}</div>
       </section>
+      {tools !== null && <>
       <div className="forge-ui-rail-divider" role="separator" aria-label="调整侧边栏上下区域高度"
         aria-orientation="horizontal" aria-valuemin={min} aria-valuemax={max} aria-valuenow={split} aria-controls={upperId}
         aria-disabled={!open || undefined} tabIndex={open ? 0 : undefined}
@@ -102,6 +119,7 @@ export function RailSplit({ title, upper, upperActions, upperTools, titleMenu, l
         </div>
         <div className="forge-ui-rail-pane-body" id={lowerId} hidden={lowerClosed}>{lower}</div>
       </section>
+      </>}
     </div>
   );
 }

@@ -5,6 +5,8 @@
 	"workspaces": [
 		"packages/*",
 		"apps/*",
+		"extensions/forge/editor",
+		"extensions/pigdev/godotscript",
 		"packages/coding-agent/examples/extensions/with-deps",
 		"packages/coding-agent/examples/extensions/custom-provider-anthropic",
 		"packages/coding-agent/examples/extensions/gondolin"

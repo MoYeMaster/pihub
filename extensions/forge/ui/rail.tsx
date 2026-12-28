@@ -5,7 +5,7 @@ import { PI_WORKSPACE, type WorkspaceId } from "@earendil-works/pi-roam/v1";
 import { Project } from "@earendil-works/pi-roam/v1/coding";
 import { SessionWorkspace } from "@earendil-works/pi-roam/v1/sessions";
 import {
-  AddIcon, AppsIcon, ChatBubbleIcon, ChevronLeftIcon, ChevronRightIcon, DockToRightIcon, EditIcon, FolderIcon, FolderOpenIcon, InboxIcon, KeyboardArrowDownIcon, LayersIcon,
+  AddIcon, AppsIcon, ChatBubbleIcon, ChevronLeftIcon, ChevronRightIcon, DockToRightIcon, EditIcon, FolderIcon, FolderOpenIcon, InboxIcon, KeyboardArrowDownIcon,
   Menu, PiMark, RefreshIcon, SettingsIcon, SheetFrame, createPortal, homePath, useLinkHref, useLinks,
   useAction, useMessageText, useNarrowViewport, usePageSlot, useRegistry, useWorkspace,
 } from "@earendil-works/pi-roam/v1/web";
@@ -15,12 +15,15 @@ import {
 import { type RailFootModel, type RailModel, type RailRow } from "@earendil-works/pi-roam/v1/web/coding";
 import { CommandMenuButton } from "@earendil-works/pi-roam/v1/web/commands";
 import { useRoute } from "@earendil-works/pi-roam/v1/web/kit";
-import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useState } from "react";
-import { settingsTitle, ui } from "./settings.tsx";
-import { GlobalShortcuts } from "./rail-shortcuts.tsx";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useState } from "react";
+import { settingsTitle, ui, useLayoutSettings } from "./settings.tsx";
+import { ActivityBar } from "./activity-bar.tsx";
+import { RailPlugins } from "./rail-plugins.tsx";
+import { RailProjectBrowser } from "./rail-project-browser.tsx";
+import { RailShortcuts } from "./rail-shortcuts.tsx";
 import { RailNew, useNewTabs, useProjectContentKind } from "./rail-new.tsx";
 import { rowReference, useAddToChatOption } from "./sidebar-chat.tsx";
-import { CurrentProject, useProjectTabs } from "./project-tabs.tsx";
+import { CurrentProject, useOpenProjectSessionTab, useProjectTabs } from "./project-tabs.tsx";
 import { canCategorize, FolderEditor, type FolderEdit, RailProjectItems, useRailFolders } from "./rail-folders.tsx";
 import { RailSplit } from "./rail-split.tsx";
 import { useProjectSidebarTools } from "./sidebar-sections.tsx";
@@ -66,6 +69,7 @@ export function TitleBar(props: TitleBarViewProps) {
   return (
     <BuiltIn
       {...props}
+      title={null}
       items={items.filter((item) => item !== toggle && item !== projects)}
       home={<>
         <div className="forge-ui-title-start" ref={setStart}><HistoryButtons />{toggle?.node}{projects?.node}{home}</div>
@@ -107,6 +111,7 @@ export function ProjectRail({ model }: { model: RailModel }) {
   const narrow = useNarrowViewport();
   const hasTabView = useProjectContentKind();
   const [history, setHistory] = usePageSlot(RecentProjects, root);
+  const [layoutSettings] = useLayoutSettings();
   const [opening, setOpening] = useState(false);
   const [addingProject, setAddingProject] = useState(false);
   const [folderEditor, setFolderEditor] = useState<{ workspace: WorkspaceId; editing: FolderEdit }>();
@@ -128,6 +133,7 @@ export function ProjectRail({ model }: { model: RailModel }) {
   const [, setCurrentProject] = usePageSlot(CurrentProject);
   useLayoutEffect(() => { setCurrentProject(at); }, [at, setCurrentProject]);
   const leftTabs = useProjectTabs(at, "session");
+  const openProjectSessionTab = useOpenProjectSessionTab();
   const [, setStartChatClosed] = useMainChat(`start:${at}`);
   const routedSession = route.kind === "target" || route.kind === "at" ? route.target.workspace : undefined;
   const [routedChatClosed, setRoutedChatClosed] = useMainChat(`session:${routedSession ?? "default"}`);
@@ -239,7 +245,9 @@ export function ProjectRail({ model }: { model: RailModel }) {
       if (look.lead === "fold") return { ...look, lead: "icon" };
       return look.lead === "disclosure" ? { ...look, lead: look.mark ? "none" : "icon" } : look;
     },
-  }), [model, at, hasTabView, editFolder, menuActions, regionActions, addToChat, hasLocalSelection, selectedSession?.session]);
+  }), [model, at, hasTabView, editFolder, menuActions, regionActions, addToChat, hasLocalSelection, selectedSession?.session,
+    routedSession, routedChatClosed]);
+  const browserModel = useMemo(() => ({ ...model, state: visibleModel.state }), [model, visibleModel.state]);
   const newRow = <RailNew compact={compactRail !== null} creation={creation} />;
   const openProjectSettings = () => openSettings(workspaceTarget(at));
   const projectTarget = { kind: "project" as const, workspace: at, name: projectName };
@@ -258,8 +266,45 @@ export function ProjectRail({ model }: { model: RailModel }) {
     </section>
   );
 
+  const itemsPanel = (
+    <RailSplit title={projectName} workspace={at} ready={projectLevel.kind === "ready"} tools={tools.available ? tools : null} lower={tools.content}
+      titleMenu={(trigger) => <SidebarContextMenu className="forge-ui-project-head-context" target={projectTarget}
+        items={projectMenu}>{trigger}</SidebarContextMenu>}
+      upperTools={<>
+        {!compactRail && newRow}
+        <HoverTip text="新建组"><button className="forge-ui-icon" type="button" aria-label="新建组"
+          onClick={() => editFolder({ kind: "name" })}><FolderIcon /></button></HoverTip>
+      </>}
+      upperActions={
+        <div className="forge-ui-rail-actions" data-coding-rail-actions="">
+          {model.sections.filter(({ slot, part }) => slot === "header" && (narrow || part !== SEARCH)).map(({ part, component: Section }) =>
+            <Section key={part} model={visibleModel} root={root} />,
+          )}
+        </div>
+      } upper={
+        <SidebarContextMenu className="forge-ui-project-context" target={projectTarget} blank
+          omitWithin="[data-coding-item], button, a, input, select, textarea" items={projectMenu}>
+          {renaming === at && renameProject && <InlineSidebarName label="项目名称" initial={projectName}
+            pending={nameAction.pending} error={nameAction.error} cancel={() => setRenaming(undefined)} commit={(name) => {
+              void nameAction.run((ctx) => renameProject({ name }, ctx)).then((result) => {
+                if (result.kind === "done") setRenaming(undefined);
+              });
+            }} />}
+          <RailProjectItems key={at} workspace={at} path={folderPath} model={visibleModel}
+            layout={folders} hasTabView={hasTabView} edit={editFolder} openSession={openSession}
+            editing={folderEditor?.workspace === at && folderEditor.editing.kind === "name" ? folderEditor.editing : undefined}
+            openThing={(thing) => {
+              const item = creation.existing.find(({ id }) => id === thing);
+              item?.open();
+              return item !== undefined;
+            }} />
+          {body.map(drawSection)}
+        </SidebarContextMenu>
+      } />
+  );
+
   return (
-    <nav className="forge-ui-rail" aria-label="项目侧边栏" data-coding-rail={root} data-forge-menu-workspace={at} ref={setRail}>
+    <div className="forge-ui-rail" data-coding-rail={root} data-forge-menu-workspace={at} ref={setRail}>
       <StartDock rail={rail} place={at} />
       {git && at !== root && <git.Watch key={at} workspace={at} />}
       <TitleBarItem id={PROJECT_PICKER}>
@@ -287,40 +332,28 @@ export function ProjectRail({ model }: { model: RailModel }) {
       </TitleBarItem>
       {compactRail && createPortal(newRow, compactRail)}
       {creation.host}
-      <RailSplit title={projectName} tools={tools} lower={tools.content}
-        titleMenu={(trigger) => <SidebarContextMenu className="forge-ui-project-head-context" target={projectTarget}
-          items={projectMenu}>{trigger}</SidebarContextMenu>}
-        upperTools={<>
-          {!compactRail && newRow}
-          <HoverTip text="新建组"><button className="forge-ui-icon" type="button" aria-label="新建组"
-            onClick={() => editFolder({ kind: "name" })}><FolderIcon /></button></HoverTip>
-        </>}
-        upperActions={
-        <div className="forge-ui-rail-actions" data-coding-rail-actions="">
-          {model.sections.filter(({ slot, part }) => slot === "header" && (narrow || part !== SEARCH)).map(({ part, component: Section }) =>
-            <Section key={part} model={visibleModel} root={root} />,
-          )}
-        </div>
-      } upper={
-        <SidebarContextMenu className="forge-ui-project-context" target={projectTarget} blank
-          omitWithin="[data-coding-item], button, a, input, select, textarea" items={projectMenu}>
-          {renaming === at && renameProject && <InlineSidebarName label="项目名称" initial={projectName}
-            pending={nameAction.pending} error={nameAction.error} cancel={() => setRenaming(undefined)} commit={(name) => {
-              void nameAction.run((ctx) => renameProject({ name }, ctx)).then((result) => {
-                if (result.kind === "done") setRenaming(undefined);
-              });
-            }} />}
-          <RailProjectItems key={at} workspace={at} path={folderPath} model={visibleModel}
-            layout={folders} hasTabView={hasTabView} edit={editFolder} openSession={openSession}
-            editing={folderEditor?.workspace === at && folderEditor.editing.kind === "name" ? folderEditor.editing : undefined}
-            openThing={(thing) => {
-              const item = creation.existing.find(({ id }) => id === thing);
-              item?.open();
-              return item !== undefined;
+      <ActivityBar hidden={layoutSettings.hiddenActivities} panels={{
+        conversations: <>
+          <h2 className="forge-ui-activity-heading">对话管理</h2>
+          <div className="forge-ui-rail-pane-body" data-coding-rail-scroll="">
+            <RailProjectBrowser model={browserModel} openSession={(session, title, workspace) => {
+              if (workspace === at) return openSession(session, title);
+              if (narrow) return false;
+              openProjectSessionTab(workspace, session, title);
+              links.open(workspaceTarget(workspace));
+              return true;
             }} />
-          {body.map(drawSection)}
-        </SidebarContextMenu>
-      } />
+          </div>
+        </>,
+        changes: <>
+          <h2 className="forge-ui-activity-heading">更改</h2>
+          <div className="forge-ui-rail-pane-body">{tools.changes}</div>
+        </>,
+        git: tools.git,
+        plugins: <RailPlugins />,
+        items: itemsPanel,
+        files: tools.files,
+      }} />
       {folderEditor?.workspace === at && folderEditor.editing.kind === "move" &&
         <FolderEditor editing={folderEditor.editing} layout={folders} change={editFolder} />}
       {opening && (
@@ -345,7 +378,7 @@ export function ProjectRail({ model }: { model: RailModel }) {
           }}
         />
       )}
-    </nav>
+    </div>
   );
 }
 
@@ -353,44 +386,26 @@ function isProject(row: RailRow): row is ProjectRow {
   return row.kind === "workspace" && row.workspaceKind === Project.name;
 }
 
-const ShowRailShortcuts = ui.pageSlot("show-rail-shortcuts", {
-  initial: true,
-  stored: { version: 1, parse: (value: unknown) => value !== false },
-});
-
 export function RailFoot({ model }: { model: RailFootModel }) {
   const { frame, inbox, settings } = model;
   const compact = frame.kind === "sidebar" && frame.collapsed;
   const href = useLinkHref();
   const pi = useWorkspace(PI_WORKSPACE, ["info"] as const);
   const global = pi.kind === "ready" ? pi.held.data.info.workspace : undefined;
-  const [showShortcuts, setShowShortcuts] = usePageSlot(ShowRailShortcuts);
-  const shortcutsId = useId();
-  const shortcutsLabel = showShortcuts ? "隐藏底部快捷条目" : "显示底部快捷条目";
   return (
     <div className="forge-ui-foot" data-compact={compact ? "" : undefined}>
       {frame.kind === "sidebar" && (
         <TitleBarItem id={SIDEBAR_TOGGLE}>
-          <Sidebar.Trigger className="forge-ui-icon" aria-label={compact ? "展开侧边栏" : "收起侧边栏"}
-            aria-expanded={!compact} aria-pressed={undefined}>
+          <Sidebar.Trigger className="forge-ui-icon" data-forge-sidebar-toggle=""
+            aria-label={compact ? "展开侧边栏" : "收起侧边栏"} aria-expanded={!compact} aria-pressed={undefined}>
             <DockToRightIcon />
           </Sidebar.Trigger>
         </TitleBarItem>
       )}
-      {!compact && <GlobalShortcuts id={shortcutsId} hidden={!showShortcuts} />}
+      <div className="forge-ui-foot-shortcut"><RailShortcuts /></div>
       <div className="forge-ui-foot-actions">
-        <HoverTip text="主页"><a className="forge-ui-icon" aria-label="主页" href={href(homePath([]))}><PiMark size={18} /></a></HoverTip>
         {inbox && <HoverTip text={inbox.tip}><button type="button" className="forge-ui-icon" aria-label={inbox.label}
           onClick={frame.kind === "drawer" ? inbox.toggle : openInbox}><InboxIcon /></button></HoverTip>}
-        {!compact && (
-          <HoverTip text={shortcutsLabel}>
-            <button type="button" className="forge-ui-icon" aria-label={shortcutsLabel}
-              aria-expanded={showShortcuts} aria-controls={shortcutsId}
-              onClick={() => setShowShortcuts((current) => !current)}>
-              <LayersIcon aria-hidden="true" />
-            </button>
-          </HoverTip>
-        )}
         {settings && (
           <Menu.Root>
             <HoverTip text="设置"><Menu.Trigger className="forge-ui-icon" aria-label="设置"><SettingsIcon /></Menu.Trigger></HoverTip>
@@ -404,6 +419,7 @@ export function RailFoot({ model }: { model: RailFootModel }) {
             </Menu.Portal>
           </Menu.Root>
         )}
+        <HoverTip text="主页"><a className="forge-ui-icon" aria-label="主页" href={href(homePath([]))}><PiMark size={18} /></a></HoverTip>
       </div>
     </div>
   );
