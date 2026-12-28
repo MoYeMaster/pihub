@@ -1,6 +1,6 @@
 # Forge 插件架构审计
 
-范围：`D:\forge\roam-plugins` 工作树（基线 `43563bc`，包含迁移时的未提交源码）到 PiHub 的 Roam 1.12.0 checkout。没有复制实验实例、Git 仓库、截图、打包产物、凭据或用户数据。以下记录源码及宿主调用方向；`Server`、`Worker`、`Web` 分别在不同宿主，不能共享 JS 模块实例或内存。
+范围：`D:\forge\roam-plugins` 工作树（基线 `43563bc`，包含迁移时的未提交源码）到本 fork 的 Roam 1.12.0 checkout。没有复制实验实例、Git 仓库、截图、打包产物、凭据或用户数据。以下记录源码及宿主调用方向；`Server`、`Worker`、`Web` 分别在不同宿主，不能共享 JS 模块实例或内存。
 
 ## 清点
 
@@ -52,6 +52,6 @@
 
 ## 验收口径
 
-`apps/roam/test/pihub-lifecycle.test.ts` 的交付矩阵只包含 `forge.ui`、`forge.git`、`forge.usage`、`forge.sessions`，通过真实 Control 命令逐个安装、停用、重启、启用、移除、重装。组合用例关闭 `forge.ui` 后，用已认证的 Chord client 直调 Git、Usage、Sessions 的业务 contract，并检查会话面板在重启与源重装后仍可读取。Web 交互另外验证；其余迁移插件不纳入本轮交付。根 `npm run check` 覆盖宿主；各 Forge 源独立使用自身的 `check` 和测试脚本。
+`apps/roam/test/forge-lifecycle.test.ts` 的交付矩阵只包含 `forge.ui`、`forge.git`、`forge.usage`、`forge.sessions`，通过真实 Control 命令逐个安装、停用、重启、启用、移除、重装。组合用例关闭 `forge.ui` 后，用已认证的 Chord client 直调 Git、Usage、Sessions 的业务 contract，并检查会话面板在重启与源重装后仍可读取。Web 交互另外验证；其余迁移插件不纳入本轮交付。根 `npm run check` 覆盖宿主；各 Forge 源独立使用自身的 `check` 和测试脚本。
 
-尚未覆盖真实供应商/OAuth 续期、任务在卸载时的长周期隔离、所有插件组合的穷举、签名安装包的 Windows 交互验收。对已发布宿主的 npm 安装还需另外验证：该发布版的 Windows source discovery 和嵌套 `node_modules` 下的 plugin test loader 曾阻塞单包测试；本次真实加载验收在 PiHub fork 上运行。
+尚未覆盖真实供应商/OAuth 续期、任务在卸载时的长周期隔离、所有插件组合的穷举、签名安装包的 Windows 交互验收。对已发布宿主的 npm 安装还需另外验证：该发布版的 Windows source discovery 和嵌套 `node_modules` 下的 plugin test loader 曾阻塞单包测试；本次真实加载验收在本 fork 上运行。

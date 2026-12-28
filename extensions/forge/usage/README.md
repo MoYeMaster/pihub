@@ -21,7 +21,7 @@
 
 ## 兼容范围与发布限制
 
-- 独立目录包，测试目标为 Pi Roam 1.12.0 与 pihub 对应 fork。运行依赖 Roam 的 `pi.secrets`；Coding、Providers、Sessions 和 Transcript 提供相应页面扩展点，关闭它们不会使本插件的其他功能停止。
+- 独立目录包，测试目标为 Pi Roam 1.12.0 与本 fork。运行依赖 Roam 的 `pi.secrets`；Coding、Providers、Sessions 和 Transcript 提供相应页面扩展点，关闭它们不会使本插件的其他功能停止。
 - `stats.ts` 和 `vault.ts` 是 1.12.0 存储适配器，不是公开 Roam API。公开 `SessionSpend` 只有金额总计且需要 Worker，不能代替逐模型/工具账本；公开 `ModelProvider.info` 不返回凭据，`authorize` 限代理调用且不返回完整 OAuth 凭据。公开 `Secrets` 虽可按 token 操作，却不能选择供应商行或参加 Providers 的刷新租约。
 - **未满足发布条件：** SQLite 内部表和列没有跨版本保证。额度查询可避免本插件内对同一供应商并发刷新，并检查 Roam 已有的租约；检查仍不能原子取得 Roam 的租约，无法排除与原生请求同时刷新、令牌轮换失败的风险。未用真实账号或调用真实供应商。发布前需要公开的账本/额度接口，或经审查的稳定存储和刷新接口。
 

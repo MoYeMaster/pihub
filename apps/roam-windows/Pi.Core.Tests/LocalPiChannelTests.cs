@@ -139,65 +139,6 @@ public sealed class LocalPiChannelTests
 	}
 
 	[TestMethod]
-	public async Task AManagedChannelDoesNotSendCommandsToAnotherProcessEvenWithAValidKey()
-	{
-		await File.WriteAllTextAsync(Path.Join(directory, "server.key"), Key, TestContext.CancellationToken);
-		var asked = new List<string>();
-		await using var holder = Holder.Start(directory, Key, request =>
-		{
-			asked.Add(request);
-			return """{"kind":"answer","value":"stopping"}""";
-		});
-		var channel = new LocalPiChannel(directory, "KEY", _ => false);
-		foreach (Func<Task> call in new Func<Task>[]
-		{
-			() => channel.ConnectAsync(TestContext.CancellationToken),
-			() => channel.OwnerLinkAsync(TestContext.CancellationToken),
-			() => channel.StopOwnedAsync(TestContext.CancellationToken),
-		})
-		{
-			var failure = await Assert.ThrowsExactlyAsync<LocalPiException>(call);
-			Assert.AreEqual(LocalPiFailure.Unproven, failure.Failure);
-		}
-		Assert.IsEmpty(asked);
-	}
-
-	[TestMethod]
-	[DataRow("0.0.0.0", "[]")]
-	[DataRow("127.0.0.1", "[\"example.org\"]")]
-	public async Task AManagedChannelRefusesAnExternallyExposedOrigin(string host, string publicHosts)
-	{
-		await File.WriteAllTextAsync(Path.Join(directory, "server.key"), Key, TestContext.CancellationToken);
-		await using var holder = Holder.Start(directory, Key, _ =>
-			$$"""{"kind":"running","port":8799,"host":"{{host}}","publicHosts":{{publicHosts}}}""");
-		var channel = new LocalPiChannel(directory, "KEY", _ => true);
-		var failure = await Assert.ThrowsExactlyAsync<LocalPiException>(
-			() => channel.ConnectAsync(TestContext.CancellationToken));
-		Assert.AreEqual(LocalPiFailure.Unexpected, failure.Failure);
-	}
-
-	[TestMethod]
-	public async Task AManagedLoopbackServerCanBeConnectedAndAskedToStop()
-	{
-		await File.WriteAllTextAsync(Path.Join(directory, "server.key"), Key, TestContext.CancellationToken);
-		var asked = new List<string>();
-		await using var holder = Holder.Start(directory, Key, request =>
-		{
-			asked.Add(request);
-			return request == """{"kind":"status"}"""
-				? """{"kind":"running","port":8799,"host":"127.0.0.1","publicHosts":[]}"""
-				: """{"kind":"answer","value":"stopping"}""";
-		});
-		var viewer = new LocalPiChannel(directory, "KEY");
-		await Assert.ThrowsExactlyAsync<InvalidOperationException>(
-			() => viewer.StopOwnedAsync(TestContext.CancellationToken));
-		var managed = new LocalPiChannel(directory, "KEY", _ => true);
-		Assert.AreEqual(new Uri("http://127.0.0.1:8799"), await managed.ConnectAsync(TestContext.CancellationToken));
-		await managed.StopOwnedAsync(TestContext.CancellationToken);
-		CollectionAssert.AreEqual(new[] { """{"kind":"status"}""", """{"kind":"command","name":"stop"}""" }, asked);
-	}
-
-	[TestMethod]
 	public async Task NoHolderIsNoPiSaidAtOnce()
 	{
 		var failed = await Assert.ThrowsExactlyAsync<LocalPiException>(
@@ -231,15 +172,9 @@ public sealed class LocalPiChannelTests
 			for (; ; )
 			{
 				var pipe = next;
-				bool connected = true;
 				try
 				{
 					await pipe.WaitForConnectionAsync(stop.Token);
-				}
-				catch (IOException error) when (error.HResult == unchecked((int)0x800700E8))
-				{
-					// ERROR_NO_DATA: the owner check disconnected before Windows completed the wait.
-					connected = false;
 				}
 				catch (OperationCanceledException)
 				{
@@ -251,7 +186,6 @@ public sealed class LocalPiChannelTests
 					PipeOptions.Asynchronous);
 				await using (pipe)
 				{
-					if (!connected) continue;
 					using var reader = new StreamReader(pipe, Encoding.UTF8, false, 1024, leaveOpen: true);
 					string? nonce = await reader.ReadLineAsync(stop.Token);
 					if (nonce is null) continue;

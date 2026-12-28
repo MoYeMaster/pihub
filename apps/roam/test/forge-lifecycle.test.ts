@@ -1,4 +1,4 @@
-// Exercises the four PiHub release-scope plugins through Roam's real source commands and authenticated API.
+// Exercises the four Forge release-scope plugins through Roam's real source commands and authenticated API.
 import assert from "node:assert/strict";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -126,7 +126,7 @@ it("calls Git, Usage and Sessions with Forge UI off and keeps the session panel 
 
 async function testPi(): Promise<TestServer> {
 	// An explicit data directory exercises the live plugin roots rather than the runner's fixed test set.
-	const dataDir = await mkdtemp(join(tmpdir(), "pihub-lifecycle-"));
+	const dataDir = await mkdtemp(join(tmpdir(), "forge-lifecycle-"));
 	try {
 		return await testServer({ dataDir }, context);
 	} catch (error) {

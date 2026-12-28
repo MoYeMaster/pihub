@@ -2,8 +2,7 @@
 
 The Windows app of Pi Roam, named Pi Roam (its window's title, its package's display name; the program stays `Pi.exe`),
 and its dev variant, Pi Roam Dev ("Variants", below): a native window that shows a Pi's page, with the system's caption
-buttons floating over the page and the page told where they are (its safe areas). For the opt-in local server and tray controls, see [PiHub desktop mode](#pihub-desktop-mode).
-The plan and the decisions are in
+buttons floating over the page and the page told where they are (its safe areas). The plan and the decisions are in
 ERNDL-1085 ("Windows app: skeleton"); it parallels the macOS app (`apps/roam-mac`, ERNDL-1084). C# with WinUI 3
 (Windows App SDK 2.7) and WebView2, unpackaged and self-contained, Windows 11 on x64 and ARM64, Release builds with
 Native AOT. Builds for people are packed as MSIX from the published app (below, "The package"; ERNDL-1387), and update
@@ -13,7 +12,7 @@ themselves through Windows (below, "Updates"; ERNDL-1388).
 (`%LOCALAPPDATA%\Pi\pis\default`: `pi-roam` started it once), the app shows that Pi: it asks the Pi's server for its
 origin and owner links over Pi Roam's command channel on Windows, the server's named pipe, and believes an answer only
 once the pipe's holder proved it holds the key the server wrote into its data directory (`Pi.Core/LocalPiChannel.cs`;
-Pi Roam's `apps/roam/src/local-pipe.ts`, ERNDL-1059); the ordinary viewer never starts or stops that Pi (`pi-roam start` does).
+Pi Roam's `apps/roam/src/local-pipe.ts`, ERNDL-1059); the app never starts or stops that Pi (`pi-roam start` does).
 Another Pi on this PC is chosen on the command line as `pi-roam` chooses it: `Pi.exe --pi dev` shows `pi-roam --pi
 dev`'s Pi, `Pi.exe --dir <path>` `pi-roam --dir <path>`'s (for a command line `pi-roam` refuses, the window says why in
 a dialog and closes; `Pi.Core/PiChoice.cs`), never the stand-in: the window waits for one that isn't running. The
@@ -61,86 +60,6 @@ starts so (`PageInert.cs`); the element that had the focus when the cover rose g
 the web view gets the keyboard back (and is in the tab order again) only once the page is inert no more, so a page that
 takes the focus at the window's `focus` (Pi Roam's main area) can; a click on the page in the few calls between gives
 the web view the focus before the window puts it back in the tab order.
-
-## PiHub desktop mode
-
-`Pi.exe --pihub` opens the same `default` Pi as `pi-roam`. Add `--pi <name>` for an existing named Pi, or
-`--dir <path>` for an existing directory-based Pi. Use the same selector you used in Roam. PiHub reuses that Pi's
-configuration, plugin settings, projects and chats; it does not copy or merge any databases. For the old isolated
-PiHub data, use `--pihub --dir "%LOCALAPPDATA%\PiHub\roam"`. The ordinary viewer and Start menu entry are unchanged.
-A packaged build can opt in through `pi-roam-dev-app --pihub` or `pi-roam-app --pihub`.
-
-Set the absolute paths to a **trusted** Node executable and Roam CLI in the process environment that launches the app.
-For a checkout, prepare it as in `apps/roam/docs/developing.md` (repo dependencies, model data, build and the pi-env
-Windows daemon). For an installed release, point at its `dist\pi-roam.js`, not the `pi-roam.cmd` shim. Use the Node
-version required by that release (at least 26.15.1 for this checkout). Example from the repository root in PowerShell:
-
-```powershell
-$env:PIHUB_NODE = (Get-Command node.exe).Source
-$env:PIHUB_ROAM_CLI = (Resolve-Path apps/roam/src/bin.ts).Path
-# Set this if using a released pi-env daemon instead of building it with Cargo:
-$env:PI_ROAM_PI_ENV_DAEMONS = (Resolve-Path packages/env/bin).Path
-Set-Location apps/roam-windows
-dotnet build Pi/Pi.csproj -r win-x64 -p:Platform=x64
-& .\Pi\bin\x64\Debug\net10.0-windows10.0.26100.0\win-x64\Pi.exe --pihub
-```
-
-For daily use without a terminal, set `PIHUB_NODE` and `PIHUB_ROAM_CLI` in Windows **User environment variables**
-(and `PI_ROAM_PI_ENV_DAEMONS` if needed), then create a shortcut with target `"<absolute path to Pi.exe>" --pihub`.
-Use the configured executable and keep its publish/build folder together. A new Windows sign-in may be needed before
-Explorer launches shortcuts with the new environment. Do not point the shortcut at the upstream viewer without `--pihub`.
-
-Close hides the window when the notification icon is available; otherwise it quits. The icon opens the same window.
-PiHub uses the Windows system frame: minimize, maximize and close sit in the native title bar, above the WebView.
-If Restart to Update appears it takes a separate row, not part of the web page. The ordinary Roam viewer still uses
-its page-integrated title bar.
-
-The tray shows whether PiHub is connected to an existing server or owns it. When the selected Pi already runs, PiHub
-connects to it without starting Node or gaining process controls. When it is stopped, PiHub starts the foreground
-CLI with that same selector and `--host 127.0.0.1`; the selected Pi's normal port selection still applies. Set the
-CLI to the same version you normally use for that data; back it up before starting a newer or different build.
-The shell does not open an external browser or read or retain the CLI's output. Sign-in uses the existing WebView2
-owner-link flow. A managed pipe must belong to the child process and pass the existing key proof. The window rejects
-a managed status that reports a non-loopback listener or public hosts.
-
-Stop and Quit ask that same process to stop cleanly. On timeout or forced desktop termination, Windows closes the job
-holding only the server and its descendants. Restart stops this job and starts another; the CLI's background `stop` and
-`restart` commands are not used by the shell. A server failure is shown with its exit code rather than recovered in a
-loop. Use the same configured CLI and target directory to investigate from a private terminal; `server` prints a one-time
-owner link there, so do not publish its output.
-
-### Provision an approved plugin source once
-
-PiHub does not install plugins at startup. Installing one into the shared Pi changes it for every client of that Pi.
-Use the same CLI against the exact **selected** Pi. Choose each reviewed plugin folder or an approved multi-plugin repository
-with `chord.plugins`; do not pass a parent directory that does not declare a plugin repository. For example, from the
-repository root with the checkout runtime above:
-
-```powershell
-$target = @('--pi', 'default') # Or @('--pi', 'dev') / @('--dir', 'D:\Existing Pi').
-$cli = @('--conditions=source', $env:PIHUB_ROAM_CLI)
-& $env:PIHUB_NODE @cli status @target
-# Replace the placeholder with an approved source under extensions/forge.
-& $env:PIHUB_NODE @cli plugin install 'D:\pihub\extensions\forge\<approved-plugin-folder>' --yes @target
-& $env:PIHUB_NODE @cli plugin list @target
-```
-
-For the installed JS CLI, use `$cli = @($env:PIHUB_ROAM_CLI)`. The CLI owns validation, installation and rollout. Restart
-from the tray if the CLI reports that the Windows rollout requires it. No Forge plugin is preinstalled by the desktop app.
-
-### Verification and packaging
-
-Build on Windows 11 with the latest .NET 10 SDK and an installed WebView2 Evergreen Runtime. Run `dotnet test
-Pi.Core.Tests` from this directory. Set `PIHUB_TEST_REAL_ROAM=1` along with the runtime environment above to include the
-screenless test: it starts two temporary Roam servers, attaches PiHub to an existing one without taking ownership,
-checks that Stop cannot stop that server, and restarts an owned server on the same stored port. `PiHubFrameTests` in
-`Pi.UITests` checks that the system caption ends above the WebView's client area. On a signed-in desktop, also verify
-that the real page opens, Close hides it, the icon restores it, Stop keeps the window available, Restart returns to
-the page, and Quit removes the icon and any owned server.
-
-The existing MSIX path below packages the shell, not Node, a Roam CLI or any Forge plugin sources. Native AOT publish
-requires the MSVC C++ Build Tools; x64 and ARM64 publish output, SDK tools, and a trusted test or release certificate are
-needed for a signed bundle. Configure the external runtime before launching that bundle with `--pihub`.
 
 ## Build, run and test from a Mac
 

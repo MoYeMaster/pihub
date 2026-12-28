@@ -12,7 +12,7 @@
 
 # Pi
 
-**PiHub fork:** see [Forge plugins and the Windows desktop launcher](extensions/forge/README.md) for installation, development and architecture notes.
+**Forge plugins:** see [Forge plugins](extensions/forge/README.md) for installation, development and architecture notes.
 
 Pi is a minimal, extensible agent harness that you can make your own.
 
