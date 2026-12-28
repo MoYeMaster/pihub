@@ -1,10 +1,11 @@
-import { allow, callerKeyOf, constant, defineFacet, deny, invalid, type Ctx, type PiRoamPrincipal, type WorkspaceId } from "@earendil-works/pi-roam/v1";
+import { allow, callerKeyOf, constant, defineFacet, deny, invalid, Locate, NOT_ASKED, pathBelow, type Ctx, type PiRoamPrincipal, type SessionId, type WorkspaceId } from "@earendil-works/pi-roam/v1";
+import { Project } from "@earendil-works/pi-roam/v1/coding";
 import type { MachineId } from "@earendil-works/pi-roam/v1/environments";
 import { callerOfPrincipal, givesTo, thingServer, Things } from "@earendil-works/pi-roam/v1/server";
 import { reachMachine, MachineConnections } from "@earendil-works/pi-roam/v1/server/environments";
 import { placeAccess, placeReachNow } from "@earendil-works/pi-roam/v1/server/files";
 import { nearestDefaults } from "@earendil-works/pi-roam/v1/server/sessions";
-import { Kind, ProjectGit, type Input } from "./contract.ts";
+import { DialogueTracking, Kind, ProjectGit, type Input, type ToolEvent } from "./contract.ts";
 import { messages } from "./messages.ts";
 import { execute } from "./operations.ts";
 
@@ -22,6 +23,12 @@ export default defineFacet((host) => {
 			};
 		},
 	});
+	host.serve(DialogueTracking, (_params, principal, _access, self) => {
+		const keep = self.registry(MachineConnections);
+		return {
+			record: async (event, ctx) => principal.kind === "worker" ? track(principal.session, callerOfPrincipal(principal), keep.value, event, ctx) : false,
+		};
+	}, { admit: (_params, principal) => constant(principal.kind === "worker" ? allow({}) : deny("仅限会话 Worker")) });
 	host.serve(ProjectGit, (at, principal, _access, self) => {
 		const keep = self.registry(MachineConnections);
 		const caller = callerOfPrincipal(principal);
@@ -39,6 +46,40 @@ export default defineFacet((host) => {
 		},
 	});
 });
+
+async function track(session: SessionId, caller: Caller, connections: Parameters<typeof reachMachine>[1], event: ToolEvent, ctx: Ctx<PiRoamPrincipal>) {
+	const locate = await ctx.get(Locate, { ...NOT_ASKED, workspace: session });
+	const watch = await locate.located.watch(ctx);
+	const located = watch.value;
+	await watch.stop();
+	if (located.kind !== "ready") return false;
+	const workspace = located.path.findLast((row) => row.kind === Project.name)?.workspace ?? session;
+	const { location } = await nearestDefaults(workspace, ctx);
+	if (location?.kind !== "folder" || location.location.machine !== event.at.machine) return false;
+	const { machine, folder } = location.location;
+	const things = await ctx.get(Things, {});
+	if ((await placeReachNow(things, { workspace: session, machine }, caller, ctx)).kind !== "use") return false;
+	const host = await reachMachine(things, connections, session, machine, ctx);
+	if (!host) return false;
+	const root = await host.env.canonicalPath(folder, ctx);
+	if (!root.ok) return false;
+	let file = "";
+	if (event.kind === "before") {
+		if (event.file) {
+			const real = await host.env.canonicalPath(event.file, ctx);
+			file = pathBelow(root.value, real.ok ? real.value : event.file)?.join("/") ?? "";
+			if (!file) return false;
+		} else {
+			const cwd = await host.env.canonicalPath(event.at.folder, ctx);
+			if (!cwd.ok || !pathBelow(root.value, cwd.value)) return false;
+		}
+	}
+	const key = `${session}:${event.conversation}:${event.first}`;
+	const input = { op: "", path: key, text: "", version: "" };
+	// The tracking dispatch returns before handling any of the ordinary Git operations.
+	const result = await execute(host.env, root.value, input, true, ctx, { tracking: { event, file } }) as { tracked: boolean };
+	return result.tracked;
+}
 
 async function run(workspace: WorkspaceId, caller: Caller, connections: Parameters<typeof reachMachine>[1],
 	input: Input, write: boolean, ctx: Ctx<PiRoamPrincipal>, at?: At) {
@@ -67,7 +108,21 @@ async function run(workspace: WorkspaceId, caller: Caller, connections: Paramete
 		if (write && busy.has(key)) throw Error("操作尚未完成");
 		if (write) busy.add(key);
 		try {
-			return JSON.stringify({ ...await execute(host.env, root.value, input, write, ctx), writable });
+			const sessions = new Map<string, Promise<boolean>>();
+			const canSeeDialogue = (key: string) => {
+				const at = key.indexOf(":");
+				if (at < 1) return Promise.resolve(false);
+				// Stored keys start with the session's workspace id. Git rights do not grant access to its transcript.
+				const session = key.slice(0, at) as SessionId;
+				let visible = sessions.get(session);
+				if (!visible) {
+					visible = things.answerOf({ workspace: session, thing: session, callerKey: callerKeyOf(caller) }, ctx)
+						.then((answer) => answer?.ticks.includes("present") ?? false);
+					sessions.set(session, visible);
+				}
+				return visible;
+			};
+			return JSON.stringify({ ...await execute(host.env, root.value, input, write, ctx, { canSeeDialogue }), writable });
 		} finally {
 			if (write) busy.delete(key);
 		}

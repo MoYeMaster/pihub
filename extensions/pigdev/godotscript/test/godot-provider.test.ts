@@ -5,7 +5,9 @@ import { mkdir, mkdtemp, realpath, rm, symlink, writeFile } from "node:fs/promis
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { test } from "node:test";
-import { godotProvider } from "../godot-provider.ts";
+import { godotProvider as createProvider } from "../godot-provider.ts";
+
+const godotProvider = createProvider();
 
 async function fixture() {
 	const root = await realpath(await mkdtemp(join(tmpdir(), "pigdev-provider-test-")));

@@ -292,7 +292,7 @@ function FormattedPatch({ output, actions }: { output: string; actions?: PatchRe
 }
 
 type DialogueFile = { path: string; name: string; status: string; additions: number | null; deletions: number | null };
-type DialogueSummary = { key: string; title?: string; files: DialogueFile[]; additions: number; deletions: number; reverts?: DialogueReverts };
+type DialogueSummary = { key: string; title?: string; last?: EntryRecord["id"]; files: DialogueFile[]; additions: number; deletions: number; reverts?: DialogueReverts };
 
 type ChangeTarget = { readonly id: EntryRecord["id"]; readonly element: HTMLElement };
 type ChangeRow = { readonly key: string; readonly anchor: string | undefined; readonly element: HTMLElement };
@@ -303,7 +303,7 @@ type ChangeTargets = {
 };
 const NO_TARGETS: ChangeTargets = { entries: [], runs: [], rows: [] };
 
-function useChangeTargets(root: HTMLElement) {
+function useChangeTargets(root: HTMLElement, conversation: ConversationKey) {
 	const [targets, setTargets] = useState<ChangeTargets>(NO_TARGETS);
 	useEffect(() => {
 		const collect = () => {
@@ -316,6 +316,7 @@ function useChangeTargets(root: HTMLElement) {
 				if (!previous || previous.rank < rank) found.set(id, { element, rank });
 			};
 			for (const row of root.querySelectorAll<HTMLElement>("[data-row-key]")) {
+				if (row.closest<HTMLElement>("[data-transcript]")?.dataset.transcript !== conversation) continue;
 				const anchor = row.dataset.scrollAnchor;
 				const key = row.dataset.rowKey ?? "";
 				rows.push({ key, anchor, element: row });
@@ -344,7 +345,7 @@ function useChangeTargets(root: HTMLElement) {
 		observer.observe(root, { childList: true, subtree: true, attributes: true, attributeFilter: ["data-scroll-anchor", "data-row-key", "data-transcript-answer"] });
 		collect();
 		return () => observer.disconnect();
-	}, [root]);
+	}, [root, conversation]);
 	return targets;
 }
 
@@ -471,7 +472,7 @@ function TrackedChanges({ root, session, workspace, open, conversation }: { root
 	workspace: ProjectScope["workspace"]; conversation: ConversationKey;
 	open: (target: { record: string; file?: string; title?: string }) => void }) {
 	const { location } = useLocation(workspace);
-	const { talk, ready, bump, pending: busy } = useGit(workspace, location);
+	const { talk, ready, bump, revision, pending: busy } = useGit(workspace, location);
 	const [reverting, setReverting] = useState<string>();
 	async function revertFromChat(op: string, key: string, text: string, question: string) {
 		if (busy || reverting || !window.confirm(question)) return;
@@ -483,41 +484,37 @@ function TrackedChanges({ root, session, workspace, open, conversation }: { root
 			bump();
 		} else window.alert("撤回失败，请检查当前文件内容后再试。");
 	}
-	const targets = useChangeTargets(root);
+	const targets = useChangeTargets(root, conversation);
 	const identity = `${session}:${conversation}`;
 	const hold = useHeld(AgentConversation, { session, conversation }, ["view"] as const);
 	const view = hold.kind === "ready" ? hold.held.data.view as ConversationView | null : undefined;
 	const entries = view?.entries;
-	const hasEntries = !!entries;
-	const running = !!(view?.docs?.["pi.live"] as { run?: unknown } | undefined)?.run;
 	const [results, setResults] = useState<Record<string, DialogueSummary>>({});
-	const [pending, setPending] = useState<Set<string>>(() => new Set());
-	const triedBaseline = useRef(new Set<string>());
-	const triedFinish = useRef(new Set<string>());
-	const orphanFinished = useRef(new Set<string>());
-	const listed = useRef<string | undefined>(undefined);
-	const talkRef = useRef(talk);
-	talkRef.current = talk;
 	const keyOf = useCallback((turn: EntryRecord["id"]) => `${identity}:${turn}`, [identity]);
 	useEffect(() => {
-		triedBaseline.current.clear();
-		triedFinish.current.clear();
-		orphanFinished.current.clear();
-	}, [identity]);
+		setResults({});
+	}, [identity, location?.machine, location?.folder]);
 	useEffect(() => {
-		if (!ready || !hasEntries || !conversation) return;
-		const marker = `${session}:${conversation}`;
-		if (listed.current === marker) return;
-		listed.current = marker;
+		if (!ready) return;
 		let live = true;
-		void talkRef.current("dialogue-list").then((data) => {
-			if (!live) return;
-			if (!data) { if (listed.current === marker) listed.current = undefined; return; }
-			setResults((previous) => ({ ...previous, ...Object.fromEntries((data.results as DialogueSummary[]).map((record) => [record.key, record])) }));
-			setPending((previous) => new Set([...previous, ...(data.pending as string[])]));
-		});
-		return () => { live = false; };
-	}, [ready, conversation, session, hasEntries]);
+		let active = false;
+		const refresh = async () => {
+			if (!live || active || document.hidden) return;
+			active = true;
+			try {
+				const data = await talk("dialogue-list", identity) as { results: DialogueSummary[] } | undefined;
+				if (live && data) setResults(Object.fromEntries(data.results.map((record) => [record.key, record])));
+			} finally { active = false; }
+		};
+		void refresh();
+		const timer = setInterval(() => void refresh(), 4000);
+		document.addEventListener("visibilitychange", refresh);
+		return () => {
+			live = false;
+			clearInterval(timer);
+			document.removeEventListener("visibilitychange", refresh);
+		};
+	}, [ready, revision, identity, talk]);
 	const turn = useMemo(() => {
 		const pairs = new Map<EntryRecord["id"], EntryRecord["id"]>();
 		const unpaired: EntryRecord["id"][] = [];
@@ -536,7 +533,7 @@ function TrackedChanges({ root, session, workspace, open, conversation }: { root
 			if (isTurnEnd(entry) && prompt !== undefined) { pairs.set(entry.id, prompt); prompt = undefined; }
 		}
 		if (prompt !== undefined) unpaired.push(prompt);
-		return { pairs, unpaired, active: prompt };
+		return { pairs, unpaired };
 	}, [entries, results, keyOf, conversation]);
 	const assistantTargets = useMemo(() => {
 		const listed: ChangeTarget[] = [...targets.entries];
@@ -549,69 +546,6 @@ function TrackedChanges({ root, session, workspace, open, conversation }: { root
 		}
 		return listed;
 	}, [targets, entries]);
-	useEffect(() => {
-		if (!ready || !entries || !conversation || !running || turn.active === undefined) return;
-		const key = keyOf(turn.active);
-		if (triedBaseline.current.has(key)) return;
-		triedBaseline.current.add(key);
-		const source = entries.find((entry) => entry.id === turn.active);
-		const title = source ? promptTextOf(source) : "";
-		void talk("dialogue-baseline", key, title, undefined, true).then((data) => {
-			if (data?.tracked) setPending((previous) => new Set(previous).add(key));
-		});
-	}, [ready, entries, conversation, running, turn.active, talk, keyOf]);
-	const finishing = useRef(false);
-	useEffect(() => {
-		if (!ready || !entries || !conversation || running || finishing.current) return;
-		const prefix = identity + ":";
-		const finish = new Set<string>();
-		const orphaned = new Set<string>();
-		const paired = new Set([...turn.pairs.values(), ...turn.unpaired]);
-		for (const prompt of paired) {
-			const key = keyOf(prompt);
-			if (pending.has(key)) finish.add(key);
-		}
-		const pendingTurns = [...pending].flatMap((key) => {
-			if (!key.startsWith(prefix) || results[key]) return [];
-			const turn = Number(key.slice(prefix.length)) as EntryRecord["id"];
-			return Number.isSafeInteger(turn) && turn > 0 ? [{ key, turn }] : [];
-		}).sort((left, right) => left.turn - right.turn);
-		const claimed = new Set<EntryRecord["id"]>();
-		for (const target of assistantTargets.filter(({ id }) => !turn.pairs.has(id)).sort((left, right) => left.id - right.id)) {
-			const orphan = pendingTurns.findLast(({ key, turn }) =>
-				!claimed.has(turn) && !paired.has(turn) && turn < target.id && !results[key]);
-			if (!orphan) continue;
-			claimed.add(orphan.turn);
-			finish.add(orphan.key);
-			orphaned.add(orphan.key);
-		}
-		const keys = [...finish].filter((key) => !triedFinish.current.has(key))
-			.map((key) => ({ key, orphan: orphaned.has(key) }));
-		if (!keys.length) return;
-		finishing.current = true;
-		void (async () => {
-			try {
-				for (const { key, orphan } of keys) {
-					triedFinish.current.add(key);
-					const data = await talk("dialogue-finish", key, "", undefined, true);
-					if (data === undefined) { triedFinish.current.delete(key); continue; }
-					if (orphan) orphanFinished.current.add(key);
-					setPending((previous) => {
-						if (!previous.has(key)) return previous;
-						const next = new Set(previous);
-						next.delete(key);
-						return next;
-					});
-					if (data?.key) {
-						setResults((previous) => ({ ...previous, [data.key]: data }));
-						bump();
-					}
-				}
-			} finally {
-				finishing.current = false;
-			}
-		})();
-	}, [ready, entries, conversation, running, identity, assistantTargets, turn, pending, results, talk, keyOf, bump]);
 	const unpairedTargets = useMemo(() => {
 		const promptIds = [...turn.pairs.values(), ...turn.unpaired].sort((left, right) => left - right);
 		const used = (row: ChangeRow) => row.key !== "edge" && !row.key.startsWith("head:");
@@ -635,19 +569,25 @@ function TrackedChanges({ root, session, workspace, open, conversation }: { root
 	}, [turn, results, keyOf, targets.rows]);
 	const cards: { key: string; element: HTMLElement; id: string; summary: DialogueSummary }[] = [];
 	const seen = new Set<string>();
+	for (const summary of Object.values(results)) {
+		if (!summary.files.length || summary.last === undefined) continue;
+		const element = assistantTargets.find((target) => target.id === summary.last)?.element
+			?? targets.rows.find((row) => row.anchor === `entry:${summary.last}`)?.element;
+		if (!element) continue;
+		seen.add(summary.key);
+		cards.push({ key: summary.key, element, id: `dialogue-files:${summary.key}`, summary });
+	}
 	for (const { element, id } of assistantTargets) {
 		const prompt = turn.pairs.get(id);
 		const key = prompt === undefined ? undefined : keyOf(prompt);
 		const summary = key ? results[key] : undefined;
-		if (!key || !summary || !summary.files.length) continue;
-		const meta = `dialogue-files:${id}`;
+		if (!key || !summary || !summary.files.length || seen.has(key)) continue;
 		seen.add(key);
-		cards.push({ key, element, id: meta, summary });
+		cards.push({ key, element, id: `dialogue-files:${key}`, summary });
 	}
 	const pairedPrompts = new Set([...turn.pairs.values(), ...turn.unpaired]);
-	const orphans = [...orphanFinished.current].flatMap((key) => {
-		const summary = results[key];
-		if (!summary?.files.length || pairedPrompts.has(Number(key.slice(identity.length + 1)) as EntryRecord["id"]) || seen.has(key)) return [];
+	const orphans = Object.entries(results).flatMap(([key, summary]) => {
+		if (!summary.files.length || pairedPrompts.has(Number(key.slice(identity.length + 1)) as EntryRecord["id"]) || seen.has(key)) return [];
 		return [[key, summary] as const];
 	}).sort(([left], [right]) => Number(left.slice(identity.length + 1)) - Number(right.slice(identity.length + 1)));
 	const unmatched = assistantTargets.filter(({ id }) => !turn.pairs.has(id)).sort((left, right) => left.id - right.id);
@@ -655,7 +595,7 @@ function TrackedChanges({ root, session, workspace, open, conversation }: { root
 		const orphan = orphans.findLast(([key]) => !seen.has(key) && Number(key.slice(identity.length + 1)) < id);
 		if (!orphan) continue;
 		seen.add(orphan[0]);
-		cards.push({ key: orphan[0], element, id: `dialogue-files:${id}`, summary: orphan[1] });
+		cards.push({ key: orphan[0], element, id: `dialogue-files:${orphan[0]}`, summary: orphan[1] });
 	}
 	for (const { key, element, summary } of unpairedTargets) {
 		if (seen.has(key)) continue;

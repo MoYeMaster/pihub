@@ -5,25 +5,27 @@ import { dirname, isAbsolute, join, relative, sep } from "node:path";
 import type { LspProvider } from "../../forge/editor/contract.server.ts";
 import { launchGodot } from "./godot-launch.ts";
 
-export const godotProvider: LspProvider = {
-	languageId: "gdscript",
-	extensions: [".gd"],
-	async resolve({ workspacePath, path }, signal) {
-		signal.throwIfAborted();
-		if (!isWithin(workspacePath, path)) return null;
-		const [workspace, script] = await Promise.all([canonicalPath(workspacePath), canonicalPath(path)]);
-		if (!workspace || !script || !isWithin(workspace, script)) return null;
-		let rootPath = dirname(script);
-		while (isWithin(workspace, rootPath)) {
+export function godotProvider(executable?: () => string | undefined): LspProvider {
+	return {
+		languageId: "gdscript",
+		extensions: [".gd"],
+		async resolve({ workspacePath, path }, signal) {
 			signal.throwIfAborted();
-			const projectFile = await lstat(join(rootPath, "project.godot")).catch(absent);
-			if (projectFile?.isFile()) return { rootPath, launch: launchGodot };
-			if (!relative(workspace, rootPath)) break;
-			rootPath = dirname(rootPath);
-		}
-		return null;
-	},
-};
+			if (!isWithin(workspacePath, path)) return null;
+			const [workspace, script] = await Promise.all([canonicalPath(workspacePath), canonicalPath(path)]);
+			if (!workspace || !script || !isWithin(workspace, script)) return null;
+			let rootPath = dirname(script);
+			while (isWithin(workspace, rootPath)) {
+				signal.throwIfAborted();
+				const projectFile = await lstat(join(rootPath, "project.godot")).catch(absent);
+				if (projectFile?.isFile()) return { rootPath, launch: (signal) => launchGodot(signal, executable?.()) };
+				if (!relative(workspace, rootPath)) break;
+				rootPath = dirname(rootPath);
+			}
+			return null;
+		},
+	};
+}
 
 function isWithin(folder: string, path: string): boolean {
 	const fromFolder = relative(folder, path);

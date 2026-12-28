@@ -7,6 +7,7 @@ import { it } from "node:test";
 import { BACKGROUND_CONTEXT as context } from "@earendil-works/pi-roam/v1";
 import type { ExecutionEnv } from "@earendil-works/pi-roam/v1/server";
 import { execute, type DialogueFile } from "../operations.ts";
+import type { ToolEvent } from "../contract.ts";
 import { parsePatch } from "../patch.ts";
 import { gitMarks, markOf, type GitRow } from "../status.ts";
 
@@ -201,6 +202,73 @@ it("project Git uses a real worktree for snapshots, safe switching, diffs and bu
 		assert.deepEqual(outerList, { results: [], pending: [] });
 		await assert.rejects(() => track("dialogue-diff", "session-one:main:1", "tracked/ghost.txt"), /不在.*更改中/);
 		assert.ok(existsSync(join(root, ".git", "forge-ui-dialogues.json")));
+
+		// Native tool windows do not attribute overlapping disjoint edits or edits between tools.
+		const signal = async (turn: number, kind: ToolEvent["kind"], file = "", session = turn, task = turn) => {
+			const key = `native-${session}:1:${turn}`;
+			// execute() receives only the already authorized worktree root and repo-relative file.
+			const at = { machine: "test", folder } as ToolEvent["at"];
+			const ids = { conversation: 1, first: turn, at };
+			const event: ToolEvent = kind === "before" ? { ...ids, kind, file, task, title: key }
+				: kind === "after" ? { ...ids, kind, task, blocked: false } : { ...ids, kind, last: turn + 10 };
+			return execute(host, folder, { op: "", path: key, text: "", version: "" }, true, context,
+				{ tracking: { event, file } });
+		};
+		await signal(1, "before", "a.txt");
+		await signal(2, "before", "big.txt");
+		put("tracked/big.txt", "parallel\n".repeat(6001));
+		put("tracked/a.txt", "later edit not part of completed turn\nagent line\n");
+		await signal(2, "after");
+		await signal(1, "after");
+		put("tracked/manual.txt", "between tool completion and answer\n");
+		await signal(1, "end");
+		await signal(2, "end");
+		const one = await track("dialogue-result", "native-1:1:1");
+		assert.deepEqual(one?.files.map((file) => file.name), ["a.txt"]);
+		assert.equal(one?.additions, 1);
+		assert.equal((await track("dialogue-result", "native-2:1:2"))?.additions, 6001);
+		assert.doesNotMatch((await track("dialogue-diff", "native-1:1:1"))?.output ?? "", /big\.txt|manual\.txt/);
+		await signal(6, "before", "b.txt", 1);
+		put("tracked/b.txt", "same conversation, next prompt\n");
+		await signal(6, "after", "", 1);
+		await signal(6, "end", "", 1);
+		const overview = await execute(host, folder, { op: "dialogue-conversations", path: "", text: "", version: "" }, false, context) as {
+			conversations: { identity: string; files: DialogueFile[]; additions: number }[];
+		};
+		const total = overview.conversations.find((item) => item.identity === "native-1:1");
+		assert.deepEqual(total?.files.map((file) => file.name), ["a.txt", "b.txt"]);
+		assert.equal(total?.additions, 2);
+		const undo = await track("dialogue-revert-hunk", "native-1:1:1", JSON.stringify({ file: "tracked/a.txt", hunk: 0 }));
+		assert.deepEqual(undo?.reverts.hunks, ["tracked/a.txt#0"]);
+		await track("dialogue-revert-all", "native-1:1:1");
+		assert.equal(readFileSync(join(folder, "a.txt"), "utf8").trim(), "later edit not part of completed turn");
+		assert.equal(readFileSync(join(folder, "big.txt"), "utf8").match(/parallel/g)?.length, 6001);
+
+		// Two opaque commands sharing a worktree cannot own each other's generated files.
+		await signal(3, "before");
+		await signal(4, "before");
+		put("tracked/generated.txt", "ambiguous\n");
+		await signal(3, "after");
+		await signal(4, "after");
+		await signal(3, "end");
+		await signal(4, "end");
+		assert.equal(await track("dialogue-result", "native-3:1:3"), null);
+		assert.equal(await track("dialogue-result", "native-4:1:4"), null);
+		await signal(5, "before");
+		put("tracked/generated.txt", "ambiguous\nexclusive\n");
+		await signal(5, "after");
+		await signal(5, "end");
+		assert.equal((await track("dialogue-result", "native-5:1:5"))?.additions, 1);
+
+		// The second parallel call can restore the shared baseline without its own raw diff.
+		await signal(7, "before", "a.txt", 7, 70);
+		await signal(7, "before", "a.txt", 7, 71);
+		put("tracked/a.txt", "intermediate\n");
+		await signal(7, "after", "", 7, 70);
+		put("tracked/a.txt", "later edit not part of completed turn\n");
+		await signal(7, "after", "", 7, 71);
+		await signal(7, "end");
+		assert.equal(await track("dialogue-result", "native-7:1:7"), null);
 	} finally {
 		rmSync(root, { recursive: true, force: true });
 	}

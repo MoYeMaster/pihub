@@ -8,9 +8,9 @@ import { tmpdir } from "node:os";
 import { basename, delimiter, dirname, isAbsolute, join } from "node:path";
 import type { LspLaunch } from "../../forge/editor/contract.server.ts";
 
-export async function launchGodot(signal: AbortSignal): Promise<LspLaunch> {
+export async function launchGodot(signal: AbortSignal, executable?: string): Promise<LspLaunch> {
 	signal.throwIfAborted();
-	const command = await godotExecutable();
+	const command = await godotExecutable(executable ?? process.env.PIGDEV_GODOT_EXECUTABLE);
 	await rejectPortableEditor(command);
 	const port = await freeLoopbackPort(signal);
 	const settings = await mkdtemp(join(tmpdir(), "pigdev-godot-"));
@@ -30,11 +30,10 @@ export async function launchGodot(signal: AbortSignal): Promise<LspLaunch> {
 	};
 }
 
-async function godotExecutable(): Promise<string> {
-	const configured = process.env.PIGDEV_GODOT_EXECUTABLE;
+async function godotExecutable(configured: string | undefined): Promise<string> {
 	if (configured) {
 		if (isAbsolute(configured) && (await isExecutable(configured))) return configured;
-		throw new Error("PIGDEV_GODOT_EXECUTABLE must name an absolute path to an executable Godot 4 editor.");
+		throw new Error("The Godot executable setting must name an absolute path to an executable Godot 4 editor.");
 	}
 	const windows = process.platform === "win32";
 	for (const dir of (process.env.PATH ?? "").split(delimiter)) {
@@ -45,7 +44,7 @@ async function godotExecutable(): Promise<string> {
 			if (await isExecutable(candidate)) return candidate;
 		}
 	}
-	throw new Error("Godot 4 editor not found. Set PIGDEV_GODOT_EXECUTABLE to its absolute path or add Godot to PATH.");
+	throw new Error("Godot 4 editor not found. Set executable in pigdev.godotscript.json or add Godot to PATH.");
 }
 
 async function isExecutable(path: string): Promise<boolean> {

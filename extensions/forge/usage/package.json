@@ -24,7 +24,7 @@
 	"scripts": {
 		"format": "biome check --config-path biome.json --write .",
 		"check": "tsc -p . && biome check --config-path biome.json --error-on-warnings . && pi-roam plugin check .",
-		"test": "node --import @earendil-works/pi-roam/v1/testing/register --test --test-timeout=120000 test/stats.test.ts test/vault.test.ts test/usage.test.ts test/online.test.ts",
+		"test": "node --import @earendil-works/pi-roam/v1/testing/register --test --test-timeout=120000 test/stats.test.ts test/vault.test.ts test/usage.test.ts test/online.test.ts test/quota-refresh.test.ts",
 		"test:page": "node --import @earendil-works/pi-roam/v1/testing/register --test --test-timeout=120000 --test-force-exit test/rail.test.ts"
 	},
 	"license": "UNLICENSED"

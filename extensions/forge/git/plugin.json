@@ -5,6 +5,8 @@
   "version": "0.1.0",
   "requires": [
     "pi.sessions",
+    "pi.coding",
+    "pi.harness",
     "pi.environments",
     "pi.files"
   ]

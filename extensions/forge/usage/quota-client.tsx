@@ -6,6 +6,7 @@ import { type MouseEvent, type ReactNode, useCallback, useEffect } from "react";
 import { UsageQuota } from "./contract.ts";
 import { app } from "./plugin.ts";
 import css from "./quota.module.css";
+import { scheduleQuotaRefresh } from "./quota-refresh.ts";
 import type { Quota } from "./usage.ts";
 
 /** One provider's live quota, as `UsageQuota.check` answered it (kept in a page slot for a few minutes). */
@@ -73,12 +74,12 @@ function parseAnswer(text: string): QuotaEntry {
 	}
 }
 
-/** Checks the exact provider when missing, older than five minutes, or manually refreshed. */
-function useProviderQuota(thing: ThingId, name: string) {
+/** Shares exact-provider checks between the quota marks and active runs. */
+function useProviderQuota(thing: ThingId, name: string, mode: "on-open" | "while-active") {
 	const [cache, setCache] = usePageSlot(QuotaCache);
 	const held = useHeld(UsageQuota, {}, [] as const);
 	const remote = held.kind === "ready" ? held.held : undefined;
-	const action = useAction(remote);
+	const { overlap, pending: acting } = useAction(remote);
 	const entry = cache[thing];
 	const refresh = useCallback(async () => {
 		if (!remote) return;
@@ -87,29 +88,30 @@ function useProviderQuota(thing: ThingId, name: string) {
 			await running;
 			return;
 		}
-		const job = (async () => {
-			const result = await action.run((ctx) => remote.plain.checkProvider({ provider: thing, name }, ctx));
+		// Only checks for different providers may overlap (e.g. the model changes while a check is out).
+		const job = overlap((ctx) => remote.plain.checkProvider({ provider: thing, name }, ctx)).then((result) => {
 			const next: QuotaEntry =
-				result.kind === "done"
-					? parseAnswer(result.value)
-					: { at: Date.now(), error: result.kind === "failed" ? result.error : "正在占用" };
+				result.kind === "done" ? parseAnswer(result.value) : { at: Date.now(), error: result.error };
 			// Cleared before the cache update renders, so the finished answer doesn't show as still loading.
 			pending.delete(thing);
 			setCache((previous) => ({ ...previous, [thing]: next }));
-		})();
+		});
 		pending.set(thing, job);
-		try {
-			await job;
-		} finally {
-			pending.delete(thing);
-		}
-	}, [action, name, remote, setCache, thing]);
+		await job;
+	}, [overlap, name, remote, setCache, thing]);
 	useEffect(() => {
 		if (!remote) return;
+		if (mode === "while-active") return scheduleQuotaRefresh(entry?.at, refresh);
 		if (entry && Date.now() - entry.at < FRESH_MS) return;
 		void refresh();
-	}, [remote, entry, refresh]);
-	return { entry, loading: action.pending || pending.has(thing), refresh, available: !!remote, heldKind: held.kind };
+	}, [remote, entry, mode, refresh]);
+	return { entry, loading: acting || pending.has(thing), refresh, available: !!remote, heldKind: held.kind };
+}
+
+/** Refreshes a busy conversation's provider without drawing another badge; unmounting cancels the next check. */
+export function ActiveQuotaRefresh({ provider, name }: Pick<BadgeProps, "provider" | "name">): null {
+	useProviderQuota(provider, name, "while-active");
+	return null;
 }
 
 /** One row of the hover card, in three aligned columns: label, value, reset. */
@@ -381,7 +383,7 @@ export function ProviderQuotaBadge(props: BadgeProps) {
 }
 
 function QuotaBadge({ provider, name, placement }: BadgeProps) {
-	const { entry, loading, refresh, available, heldKind } = useProviderQuota(provider, name);
+	const { entry, loading, refresh, available, heldKind } = useProviderQuota(provider, name, "on-open");
 	return (
 		<QuotaMark
 			blocked={heldKind !== "loading" && !available}

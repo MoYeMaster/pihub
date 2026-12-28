@@ -2,6 +2,7 @@ import { createHash, randomBytes } from "node:crypto";
 import type { Context } from "@earendil-works/pi-roam/v1";
 import type { ExecutionEnv } from "@earendil-works/pi-roam/v1/server";
 import type { Input } from "./contract.ts";
+import { rawDeltas, ToolChanges, type Delta, type TrackedEvent } from "./tracking.ts";
 
 class OutputTooLarge extends Error {}
 const diffFlags = ["--no-ext-diff", "--no-textconv"];
@@ -13,6 +14,7 @@ export type DialogueRecord = {
 	base: string;
 	created: number;
 	title?: string;
+	last?: number;
 	final?: string;
 	files?: DialogueFile[];
 	additions?: number;
@@ -22,14 +24,18 @@ export type DialogueRecord = {
 type DialogueState = { records: Record<string, DialogueRecord> };
 const dialogueStates = new Map<string, DialogueState>();
 const repairedDialogues = new WeakSet<DialogueState>();
-let dialogueQueue: Promise<void> = Promise.resolve();
-async function isolated<T>(work: () => Promise<T>): Promise<T> {
+const trackingByRepo = new Map<string, ToolChanges>();
+const dialogueQueues = new Map<string, Promise<void>>();
+async function isolated<T>(repository: string, work: () => Promise<T>): Promise<T> {
 	let release!: () => void;
 	const next = new Promise<void>((resolve) => { release = resolve; });
-	const previous = dialogueQueue;
-	dialogueQueue = previous.then(() => next);
+	const previous = dialogueQueues.get(repository);
+	dialogueQueues.set(repository, next);
 	await previous;
-	try { return await work(); } finally { release(); }
+	try { return await work(); } finally {
+		if (dialogueQueues.get(repository) === next) dialogueQueues.delete(repository);
+		release();
+	}
 }
 
 export function validRef(ref: string) {
@@ -55,7 +61,9 @@ export async function execute(
 	{ op, path, text, version }: Input,
 	write: boolean,
 	ctx: Context,
+	options?: { tracking?: TrackedEvent; canSeeDialogue?: (key: string) => Promise<boolean> },
 ) {
+	const tracking = options?.tracking;
 	const base = [
 		"git",
 		"--literal-pathspecs",
@@ -105,6 +113,7 @@ export async function execute(
 	}
 	const inside = await run(["rev-parse", "--show-toplevel"], [0, 128]);
 	if (!inside) {
+		if (tracking) return { tracked: false };
 		const gitPath = await env.joinPath([root, ".git"], ctx);
 		if (!gitPath.ok) throw Error("无法定位 Git 目录");
 		const exists = await env.exists(gitPath.value, ctx);
@@ -131,44 +140,48 @@ export async function execute(
 			for (const field of ["clean", "smudge", "process", "required"])
 				base.push("-c", "filter." + driver + "." + field + "=" + (field === "required" ? "false" : ""));
 	}
-	const status = await run(["status", "--porcelain=v1", "--no-renames", "-uall", "-z"]);
-	const allFiles = changes(status);
-	const files = prefix ? allFiles.filter((f) => f.file.startsWith(prefix)) : allFiles;
 	const head = (await run(["rev-parse", "--verify", "--quiet", "HEAD"], [0, 1])).trim();
-	const branch = (await run(["branch", "--show-current"])).trim();
-	const indexed = await run([
-		"diff",
-		"--cached",
-		"--raw",
-		"--no-abbrev",
-		"--no-renames",
-		"--no-ext-diff",
-		"--no-textconv",
-		"-z",
-	]);
-	const token = createHash("sha256")
-		.update(JSON.stringify([head, branch, status, indexed]))
-		.digest("hex");
-	const branches = (await run(["for-each-ref", "--format=%(refname:short)", "refs/heads"]))
-		.trim()
-		.split("\n")
-		.filter(Boolean);
-	const file = files.find((f) => f.file === path);
-	const unstagedNew = files.some((f) => f.file === path && f.index === "?");
-	const discardable = files.filter((f) => [" ", "M", "A", "T"].includes(f.index) && ["M", "D", "T"].includes(f.tree));
-	const discardToken = async () => {
-		if (!discardable.length) return "";
-		try {
-			const patch = await run(["diff", ...diffFlags, "--binary", "--", scope]);
-			return createHash("sha256").update(token).update(patch).digest("hex");
-		} catch (e) {
-			if (e instanceof OutputTooLarge) return "";
-			throw e;
-		}
-	};
-	const gitDirOutput = await run(["rev-parse", "--absolute-git-dir"]);
-	const gitDir = gitDirOutput.trim();
-	const cacheKey = `${env.id ?? ""}:${gitDir}`;
+	const gitDir = (await run(["rev-parse", "--absolute-git-dir"])).trim();
+	const cacheKey = `${env.id}:${gitDir}`;
+	if (tracking) {
+		const { event, file } = tracking;
+		const owner = path;
+		const repoPath = file ? prefix + file : "";
+		return isolated(cacheKey, async () => {
+			let tracker = trackingByRepo.get(cacheKey);
+			if (!tracker) trackingByRepo.set(cacheKey, tracker = new ToolChanges());
+			if (event.kind === "before") {
+				tracker.begin(owner, event.task, prefix, repoPath, event.title, await snapshotTree(repoPath));
+			} else if (event.kind === "after") {
+				await tracker.end(owner, event.task, async (before, path, checkUnchanged) => {
+					if (event.blocked) return [];
+					const deltas = rawDeltas(await run(["diff", ...diffFlags, "--raw", "--no-renames", "--no-abbrev", "-z",
+						before, await snapshotTree(path), "--", path || scope,
+					])).filter((delta) => !path || delta.path === path);
+					if (!deltas.length && path && checkUnchanged) {
+						// A sibling in this run may have edited the file and then this call restored their shared baseline.
+						const tree = await run(["ls-tree", "-z", before, "--", path]);
+						const [mode = "000000", , oid = ""] = tree.split("\t", 1)[0]!.split(" ").filter(Boolean);
+						const blob = { mode, oid };
+						deltas.push({ path, before: blob, after: blob });
+					}
+					return deltas;
+				});
+			} else {
+				const finished = tracker.finish(owner, prefix);
+				if (tracker.idle) trackingByRepo.delete(cacheKey);
+				if (!finished?.deltas.length) return { tracked: true };
+				const { state, file } = await loadDialogues();
+				const previous = state.records[path];
+				if (previous?.final) return { tracked: true };
+				const base = await trackingTree(finished.deltas, "before");
+				const final = await trackingTree(finished.deltas, "after");
+				await saveRecord(file, state, { key: path, scope: prefix, base, final, created: Date.now(),
+					title: finished.title, last: event.last, ...await dialogueChanges(base, final) });
+			}
+			return { tracked: true };
+		});
+	}
 	async function loadDialogues(): Promise<{ state: DialogueState; file?: string }> {
 		const maybeFile = await env.joinPath([gitDir, "forge-ui-dialogues.json"], ctx);
 		const file = maybeFile.ok ? maybeFile.value : undefined;
@@ -193,23 +206,56 @@ export async function execute(
 		const written = await env.writeFile(file, JSON.stringify(state), ctx);
 		if (!written.ok) throw Error("无法保存对话更改记录");
 	}
-	async function snapshotTree(): Promise<string> {
+	async function saveRecord(file: string | undefined, state: DialogueState, record: DialogueRecord) {
+		const records = { ...state.records, [record.key]: record };
+		const entries = Object.values(records).sort((a, b) => b.created - a.created);
+		for (const old of entries.slice(200)) delete records[old.key];
+		await saveDialogues(file, { records });
+		state.records = records;
+	}
+	async function snapshotTree(path = ""): Promise<string> {
+		return temporaryTree(head || "--empty", async (extra) => {
+			// A new file does not exist in the baseline yet; a plain git add would fail for that path.
+			if (!path || await run(["ls-files", "--cached", "--others", "--exclude-standard", "-z", "--", path], [0], extra))
+				await run(["add", "-A", "--", path || scope], [0], extra);
+		});
+	}
+	async function trackingTree(deltas: Delta[], side: "before" | "after"): Promise<string> {
+		return temporaryTree("--empty", async (extra) => {
+			let args: string[] = [];
+			let size = 0;
+			for (const delta of deltas) {
+				const blob = delta[side];
+				if (blob.mode === "000000") continue;
+				const entry = `${blob.mode},${blob.oid},${delta.path}`;
+				if (size + entry.length > 8000 && args.length) {
+					await run(["update-index", "--add", ...args], [0], extra);
+					args = [];
+					size = 0;
+				}
+				args.push("--cacheinfo", entry);
+				size += entry.length + 20;
+			}
+			if (args.length) await run(["update-index", "--add", ...args], [0], extra);
+		});
+	}
+	async function temporaryTree(source: string, populate: (extra: Record<string, string>) => Promise<void>): Promise<string> {
 		const made = await env.joinPath([gitDir, `forge-ui-index-${randomBytes(8).toString("hex")}`], ctx);
 		if (!made.ok) throw Error("无法创建 Git 快照索引");
 		const index = made.value;
 		const extra = { GIT_INDEX_FILE: index };
 		try {
-			await run(["read-tree", head ? "HEAD" : "--empty"], [0], extra);
-			await run(["add", "-A", "--", scope], [0], extra);
+			await run(["read-tree", source], [0], extra);
+			await populate(extra);
 			return (await run(["write-tree"], [0], extra)).trim();
 		} finally {
 			await env.remove(index, { force: true }, ctx);
 			await env.remove(index + ".lock", { force: true }, ctx);
 		}
 	}
-	async function dialogueChanges(before: string, after: string): Promise<{ files: DialogueFile[]; additions: number; deletions: number }> {
-		const counts = await run(["diff", "--no-ext-diff", "--no-textconv", "--no-renames", "--numstat", "-z", before, after, "--", scope]);
-		const statuses = await run(["diff", "--no-ext-diff", "--no-textconv", "--no-renames", "--name-status", "-z", before, after, "--", scope]);
+	async function dialogueChanges(before: string, after: string, target = scope): Promise<{ files: DialogueFile[]; additions: number; deletions: number }> {
+		const counts = await run(["diff", ...diffFlags, "--no-renames", "--numstat", "-z", before, after, "--", target]);
+		const statuses = await run(["diff", ...diffFlags, "--no-renames", "--name-status", "-z", before, after, "--", target]);
 		const stats = new Map<string, { additions: number | null; deletions: number | null }>();
 		for (const row of counts.split("\0")) {
 			if (!row) continue;
@@ -239,15 +285,16 @@ export async function execute(
 		if (dialogueWrite && !write) throw Error("对话更改追踪需要项目 Editor 权限");
 		const key = path;
 		if (dialogueWrite && (!key || key.length > 300)) throw Error("对话标识无效");
-		return isolated(async () => {
+		return isolated(cacheKey, async () => {
 			const { state, file } = await loadDialogues();
+			const canSeeDialogue = options?.canSeeDialogue ?? (() => Promise.resolve(true));
 			if (!repairedDialogues.has(state)) {
 				repairedDialogues.add(state);
 				if (await repairLateFinishes(state)) await saveDialogues(file, state);
 			}
 			async function repairLateFinishes(current: DialogueState) {
 				let changed = false;
-				const scoped = Object.values(current.records).filter((r) => r.scope === prefix);
+				const scoped = Object.values(current.records).filter((r) => r.scope === prefix && r.last === undefined);
 				const groups = new Map<string, DialogueRecord[]>();
 				for (const record of scoped) {
 					if (!record.final) continue;
@@ -272,7 +319,7 @@ export async function execute(
 				return changed;
 			}
 			const summary = (r: DialogueRecord) => ({
-				key: r.key, ...(r.title ? { title: r.title } : {}),
+				key: r.key, ...(r.title ? { title: r.title } : {}), ...(r.last === undefined ? {} : { last: r.last }),
 				files: r.files, additions: r.additions, deletions: r.deletions, reverts: r.reverts ?? {},
 			});
 			async function restoreFile(record: DialogueRecord, item: DialogueFile) {
@@ -318,52 +365,70 @@ export async function execute(
 				record.reverts.hunks = [...new Set([...(record.reverts.hunks ?? []), id])];
 			}
 			if (op === "dialogue-list") {
-				const records = Object.values(state.records).filter((r) => r.scope === prefix);
+				const records = [];
+				for (const record of Object.values(state.records)) {
+					if (record.scope === prefix && (!key || record.key.startsWith(key + ":")) && await canSeeDialogue(record.key))
+						records.push(record);
+				}
 				return {
 					results: records.filter((r) => r.final !== undefined).map(summary),
 					pending: records.filter((r) => r.final === undefined).map((r) => r.key),
 				};
 			}
 			if (op === "dialogue-conversations") {
-				const dirty = new Set(files.map((file) => file.file));
-				const groups = new Map<string, DialogueRecord[]>();
+				const status = await run(["status", "--porcelain=v1", "--no-renames", "-uall", "-z", "--", scope]);
+				const dirty = new Set(changes(status).map((file) => file.file));
+				const groups = new Map<string, Map<string, { turn: number; base: string; final: string; file: DialogueFile }[]>>();
 				for (const record of Object.values(state.records)) {
-					if (record.scope !== prefix || !record.final) continue;
-					const identity = record.key.slice(0, record.key.lastIndexOf(":"));
-					const group = groups.get(identity);
-					if (group) group.push(record);
-					else groups.set(identity, [record]);
+					if (record.scope !== prefix || !record.final || record.reverts?.all || !await canSeeDialogue(record.key)) continue;
+					const cut = record.key.lastIndexOf(":");
+					const identity = record.key.slice(0, cut);
+					const turn = Number(record.key.slice(cut + 1));
+					for (const file of record.files ?? []) {
+						if (!dirty.has(file.path) || record.reverts?.files?.includes(file.path)) continue;
+						let paths = groups.get(identity);
+						if (!paths) groups.set(identity, paths = new Map());
+						let history = paths.get(file.path);
+						if (!history) paths.set(file.path, history = []);
+						history.push({ turn, base: record.base, final: record.final, file });
+					}
 				}
 				const conversations = [];
-				for (const [identity, group] of groups) {
-					group.sort((left, right) => left.created - right.created);
-					const first = group[0]!, last = group[group.length - 1]!;
-					const changes = first.base === last.final
-						? { files: [] as DialogueFile[], additions: 0, deletions: 0 }
-						: await dialogueChanges(first.base, last.final!);
-					const shown = changes.files.filter((file) => dirty.has(file.path));
-					if (!shown.length) continue;
-					conversations.push({
-						identity, files: shown,
-						additions: shown.reduce((sum, file) => sum + (file.additions ?? 0), 0),
-						deletions: shown.reduce((sum, file) => sum + (file.deletions ?? 0), 0),
-					});
+				for (const [identity, paths] of groups) {
+					const files: DialogueFile[] = [];
+					for (const [path, history] of paths) {
+						history.sort((a, b) => a.turn - b.turn);
+						let first = history[0]!, last = first;
+						for (const next of history.slice(1)) {
+							// Only join consecutive versions of this file. A gap can contain another session's entire edit.
+							const bridge = last.final === next.base || !(await run([
+								"diff", ...diffFlags, "--name-only", "-z", last.final, next.base, "--", path,
+							]));
+							if (!bridge) { files.push(...await segment()); first = next; }
+							last = next;
+						}
+						files.push(...await segment());
+						async function segment() {
+							return first === last ? [first.file] : (await dialogueChanges(first.base, last.final, path)).files;
+						}
+					}
+					conversations.push({ identity, files,
+						additions: files.reduce((sum, file) => sum + (file.additions ?? 0), 0),
+						deletions: files.reduce((sum, file) => sum + (file.deletions ?? 0), 0) });
 				}
 				return { conversations };
 			}
 			if (op === "dialogue-result") {
 				const record = state.records[key];
-				return record?.scope === prefix && record.final ? summary(record) : null;
+				return record?.scope === prefix && record.final && await canSeeDialogue(key) ? summary(record) : null;
 			}
+			if (!await canSeeDialogue(key)) throw Error("找不到这段对话的更改快照");
 			if (op === "dialogue-baseline") {
 				let record = state.records[key];
 				if (!record) {
 					const title = text.trim().slice(0, 500);
 					record = { key, scope: prefix, base: await snapshotTree(), created: Date.now(), ...(title ? { title } : {}) };
-					state.records[key] = record;
-					const entries = Object.values(state.records).sort((a, b) => b.created - a.created);
-					for (const old of entries.slice(200)) delete state.records[old.key];
-					await saveDialogues(file, state);
+					await saveRecord(file, state, record);
 				}
 				return { tracked: record.scope === prefix };
 			}
@@ -373,7 +438,7 @@ export async function execute(
 				if (!record.final) {
 					const identity = key.slice(0, key.lastIndexOf(":"));
 					const next = Object.values(state.records)
-						.filter((other) => other !== record && other.scope === prefix && other.created > record.created &&
+						.filter((other) => other !== record && other.last === undefined && other.scope === prefix && other.created > record.created &&
 							other.key.slice(0, other.key.lastIndexOf(":")) === identity)
 						.sort((left, right) => left.created - right.created)[0];
 					record.final = next?.base ?? await snapshotTree();
@@ -416,6 +481,40 @@ export async function execute(
 			return { output: await run(["diff", ...diffFlags, "--no-color", "--no-renames", record.base, record.final, "--", text || scope]), reverts: record.reverts ?? {} };
 		});
 	}
+	const status = await run(["status", "--porcelain=v1", "--no-renames", "-uall", "-z"]);
+	const allFiles = changes(status);
+	const files = prefix ? allFiles.filter((f) => f.file.startsWith(prefix)) : allFiles;
+	const branch = (await run(["branch", "--show-current"])).trim();
+	const indexed = await run([
+		"diff",
+		"--cached",
+		"--raw",
+		"--no-abbrev",
+		"--no-renames",
+		"--no-ext-diff",
+		"--no-textconv",
+		"-z",
+	]);
+	const token = createHash("sha256")
+		.update(JSON.stringify([head, branch, status, indexed]))
+		.digest("hex");
+	const branches = (await run(["for-each-ref", "--format=%(refname:short)", "refs/heads"]))
+		.trim()
+		.split("\n")
+		.filter(Boolean);
+	const file = files.find((f) => f.file === path);
+	const unstagedNew = files.some((f) => f.file === path && f.index === "?");
+	const discardable = files.filter((f) => [" ", "M", "A", "T"].includes(f.index) && ["M", "D", "T"].includes(f.tree));
+	const discardToken = async () => {
+		if (!discardable.length) return "";
+		try {
+			const patch = await run(["diff", ...diffFlags, "--binary", "--", scope]);
+			return createHash("sha256").update(token).update(patch).digest("hex");
+		} catch (e) {
+			if (e instanceof OutputTooLarge) return "";
+			throw e;
+		}
+	};
 	if (!write) {
 		if (op === "snapshot") {
 			const ignored = await run(["ls-files", "--others", "--ignored", "--exclude-standard", "--directory", "-z", "--", scope]);

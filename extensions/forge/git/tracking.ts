@@ -1,0 +1,92 @@
+// Attributes Git blob changes to tool calls without guessing ownership across overlapping calls.
+import type { ToolEvent } from "./contract.ts";
+
+export type TrackedEvent = { event: ToolEvent; file: string };
+type Blob = { mode: string; oid: string };
+export type Delta = { path: string; before: Blob; after: Blob };
+type Change = Delta & { start: number; end: number };
+type Run = { title: string; changes: Map<string, Change>; uncertain: Set<string> };
+type Call = { owner: string; scope: string; path: string; base: string; start: number; excluded: Set<string>; ambiguous: boolean };
+
+export class ToolChanges {
+	private readonly calls = new Map<string, Call>();
+	private readonly runs = new Map<string, Run>();
+	private sequence = 0;
+
+	/** No tool or run still owns a snapshot. */
+	get idle() { return this.runs.size === 0; }
+
+	/** Registers a captured baseline before letting the tool run. */
+	begin(owner: string, task: number, scope: string, path: string, title: string, base: string) {
+		const id = `${owner}:${task}`;
+		if (this.calls.has(id)) return;
+		const call: Call = { owner, scope, path, base, start: ++this.sequence, excluded: new Set(), ambiguous: false };
+		for (const other of this.calls.values()) {
+			if (other.owner === owner && other.scope === scope) continue;
+			if (path && other.path) {
+				if (path === other.path) call.ambiguous = other.ambiguous = true;
+			} else if (path) {
+				if (path.startsWith(other.scope)) { call.ambiguous = true; other.excluded.add(path); }
+			} else if (other.path) {
+				if (other.path.startsWith(scope)) { other.ambiguous = true; call.excluded.add(other.path); }
+			} else if (scope.startsWith(other.scope) || other.scope.startsWith(scope)) {
+				call.ambiguous = other.ambiguous = true;
+			}
+		}
+		this.calls.set(id, call);
+		const key = `${owner}:${scope}`;
+		if (!this.runs.has(key)) this.runs.set(key, { title, changes: new Map(), uncertain: new Set() });
+	}
+
+	/** Attributes only the files whose ownership was unambiguous throughout the tool call. */
+	async end(owner: string, task: number, capture: (base: string, path: string, checkUnchanged: boolean) => Promise<Delta[]>) {
+		const id = `${owner}:${task}`;
+		const call = this.calls.get(id);
+		if (!call) return;
+		this.calls.delete(id);
+		if (call.ambiguous) return;
+		const run = this.runs.get(`${owner}:${call.scope}`)!;
+		const end = ++this.sequence;
+		const previousAtPath = run.changes.get(call.path);
+		const checkUnchanged = previousAtPath !== undefined && call.start < previousAtPath.end;
+		for (const delta of await capture(call.base, call.path, checkUnchanged)) {
+			if (call.excluded.has(delta.path) || run.uncertain.has(delta.path)) continue;
+			const previous = run.changes.get(delta.path);
+			if (!previous) run.changes.set(delta.path, { ...delta, start: call.start, end });
+			else if (call.start < previous.end || sameBlob(previous.after, delta.before)) {
+				if (call.start < previous.start) { previous.before = delta.before; previous.start = call.start; }
+				previous.after = delta.after;
+				previous.end = end;
+			} else {
+				// The file changed outside this run between calls. A combined undo would erase that change too.
+				run.changes.delete(delta.path);
+				run.uncertain.add(delta.path);
+			}
+		}
+	}
+
+	/** Closes a run without taking a late snapshot of the working tree. */
+	finish(owner: string, scope: string) {
+		for (const [id, call] of this.calls) if (call.owner === owner && call.scope === scope) this.calls.delete(id);
+		const key = `${owner}:${scope}`;
+		const run = this.runs.get(key);
+		this.runs.delete(key);
+		if (!run) return;
+		return { title: run.title, deltas: [...run.changes.values()].filter((change) => !sameBlob(change.before, change.after)) };
+	}
+}
+
+function sameBlob(a: Blob, b: Blob) {
+	return a.mode === b.mode && (a.mode === "000000" || a.oid === b.oid);
+}
+
+/** Parses Git's NUL-delimited raw records; snapshots disable rename detection. */
+export function rawDeltas(raw: string): Delta[] {
+	const fields = raw.split("\0");
+	const deltas: Delta[] = [];
+	for (let i = 0; i + 1 < fields.length; i += 2) {
+		const [beforeMode, afterMode, beforeOid, afterOid] = fields[i]!.slice(1).split(" ");
+		deltas.push({ path: fields[i + 1]!, before: { mode: beforeMode!, oid: beforeOid! }, after: { mode: afterMode!, oid: afterOid! } });
+	}
+	return deltas;
+}
