@@ -84,8 +84,12 @@ it("toggles the sidebar by pressing the active activity bar button again", { ski
 it("keeps activity bar destinations usable while the sidebar is collapsed", { skip: BROWSER_SKIP, timeout: 20000 }, async (test) => {
 	const { browser, path, open } = await projectPage(test, []);
 	await open(path);
+	const before = await browser.evaluate<number[]>(`(() => { const project = document.querySelector('button[aria-label="切换项目"]').getBoundingClientRect(); const activity = document.querySelector('[data-forge-activity="items"]').getBoundingClientRect(); return [Math.round(project.x), Math.round(activity.y)]; })()`);
 	await browser.click('button[aria-label="收起侧边栏"]');
 	await browser.wait(`document.querySelector('[data-coding-sidebar][data-collapsed] [data-forge-activity="files"]') !== null`);
+	const after = await browser.evaluate<number[]>(`(() => { const project = document.querySelector('button[aria-label="切换项目"]').getBoundingClientRect(); const activity = document.querySelector('[data-forge-activity="items"]').getBoundingClientRect(); return [Math.round(project.x), Math.round(activity.y)]; })()`);
+	assert.deepEqual(after, before);
+	assert.equal(await browser.evaluate(`getComputedStyle(document.querySelector('[data-coding-sidebar][data-collapsed] [data-coding-compact-top]')).display === "none"`), true);
 	assert.equal(await browser.evaluate(`document.querySelector('[data-title-bar] [data-coding-title]') === null`), true);
 	assert.equal(await browser.evaluate(`(() => { const button = document.querySelector('[data-coding-sidebar][data-collapsed] [data-forge-activity="files"]'); const box = button.getBoundingClientRect(); const hit = document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2); return box.width > 0 && (hit === button || button.contains(hit)); })()`), true);
 	await browser.click(activity("files"));

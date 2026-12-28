@@ -18,7 +18,7 @@ import { messages } from "./messages.ts";
 import type { FilesSpot } from "./spot.ts";
 
 /** The File pane of session `session` at its route's spot. */
-export function FilePaneView({ session, route }: SidePartProps<FilesSpot | undefined>) {
+export function FilePaneView({ session, route, onKeepMounted }: SidePartProps<FilesSpot | undefined>) {
 	const { t } = useMessages(messages);
 	const spot = route.value;
 	if (spot === undefined)
@@ -28,11 +28,19 @@ export function FilePaneView({ session, route }: SidePartProps<FilesSpot | undef
 			</Text>
 		);
 	// Keyed by the session: nothing it shows leaks into another session's pane.
-	return <SessionFile key={session} session={session} spot={spot} />;
+	return <SessionFile key={session} onKeepMounted={onKeepMounted} session={session} spot={spot} />;
 }
 
 /** File `spot` of session `session`. */
-function SessionFile({ session, spot }: { readonly session: SessionId; readonly spot: FilesSpot }) {
+function SessionFile({
+	session,
+	spot,
+	onKeepMounted,
+}: {
+	readonly session: SessionId;
+	readonly spot: FilesSpot;
+	readonly onKeepMounted?: ((keep: boolean) => void) | undefined;
+}) {
 	const { t } = useMessages(messages);
 	const hold = useMachineFiles(session, spot.machine, NO_READ);
 	const side = useSessionSide();
@@ -58,7 +66,13 @@ function SessionFile({ session, spot }: { readonly session: SessionId; readonly 
 									)}
 								</div>
 							) : (
-								<FileView entry={entry} files={held.plain} machine={spot.machine} />
+								<FileView
+									entry={entry}
+									files={held.plain}
+									machine={spot.machine}
+									onKeepMounted={onKeepMounted}
+									workspace={session}
+								/>
 							)
 						}
 					</Spot>

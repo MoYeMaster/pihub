@@ -6,6 +6,7 @@
 // (`AskedLines`, a link of `FileLinks`) is marked by its viewers and brought into sight once its viewer shows; a file
 // shown otherwise than as text (a page, Markdown rendered) shows its text for it.
 import { Button, IconButton, Text } from "@earendil-works/elanor-react";
+import type { WorkspaceId } from "@earendil-works/pi-roam/v1";
 import type { MachineId } from "@earendil-works/pi-roam/v1/environments";
 import {
 	CheckIcon,
@@ -45,10 +46,14 @@ export function FileView({
 	files,
 	machine,
 	entry,
+	workspace,
+	onKeepMounted,
 }: {
 	readonly files: FilesAccess;
 	readonly machine: MachineId;
 	readonly entry: FileEntry;
+	readonly workspace?: WorkspaceId;
+	readonly onKeepMounted?: ((keep: boolean) => void) | undefined;
 }) {
 	const showing = useFileShowing(files, entry);
 	const { t } = useMessages(messages);
@@ -76,8 +81,18 @@ export function FileView({
 				) : null}
 				{/* Mounted while they load and after they failed: each reports both. */}
 				{opened.map((each) => (
-					<div hidden={each !== shown || status.kind !== "shown"} key={keyOf(each)}>
-						<each.component file={showing.file} line={line} onStatus={onStatusOf(each)} />
+					<div
+						className={each === TEXT_VIEWER ? styles.sourceViewer : undefined}
+						hidden={each !== shown || status.kind !== "shown"}
+						key={keyOf(each)}
+					>
+						<each.component
+							at={workspace === undefined ? undefined : { workspace, machine }}
+							file={showing.file}
+							line={line}
+							onKeepMounted={onKeepMounted}
+							onStatus={onStatusOf(each)}
+						/>
 					</div>
 				))}
 			</div>

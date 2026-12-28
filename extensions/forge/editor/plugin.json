@@ -1,0 +1,9 @@
+{
+	"$schema": "https://pi.dev/schemas/pi-roam-plugin.schema.json",
+	"name": "forge.editor",
+	"version": "0.1.0",
+	"title": "Forge Editor",
+	"description": "Edit project files in CodeMirror with diff, conflict detection, and language servers.",
+	"icon": "code",
+	"requires": ["pi.files"]
+}

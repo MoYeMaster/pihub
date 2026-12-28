@@ -209,6 +209,10 @@
 	overflow: auto;
 }
 
+.sourceViewer {
+	block-size: 100%;
+}
+
 .sheetFoot {
 	display: flex;
 	flex: none;

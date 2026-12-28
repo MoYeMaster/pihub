@@ -71,3 +71,21 @@ export function ChatPresentation({ session, workspace, destination = "workspace"
     </div>
   );
 }
+
+/** A subagent transcript's own presentation root: only its conversation changes, no main-conversation tokens or timeline. */
+export function SubagentPresentation({ session, workspace, destination = "workspace", children }: {
+  session: SessionId; workspace?: WorkspaceId; destination?: DockZone; children: ReactNode;
+}) {
+  const git = useProjectGit();
+  const [current] = usePageSlot(CurrentProject);
+  const place = workspace ?? current ?? undefined;
+  const tabs = useProjectTabs(place, destination);
+  const [root, setRoot] = useState<HTMLDivElement | null>(null);
+  return (
+    <div className="forge-ui-chat-presentation" ref={setRoot}>
+      {children}
+      {root && git && place && <git.ConversationChanges root={root} session={session} workspace={place}
+        open={(target) => tabs.openConversationDiff({ ...target, workspace: place })} />}
+    </div>
+  );
+}

@@ -3,9 +3,9 @@ import { HoverTip } from "./tooltip.tsx";
 import { appendedPath, bool, checkValue, lastName, lit, obj, opt, pathBelow, SessionId, sessionOf, str, union, type ThingId, type WorkspaceId } from "@earendil-works/pi-roam/v1";
 import { MachineId } from "@earendil-works/pi-roam/v1/environments";
 import { Files, type FileContent } from "@earendil-works/pi-roam/v1/files";
-import { ChatBubbleIcon, CloseIcon, DescriptionIcon, ErrorLine, HostedView, TerminalIcon, plugin, slotOf, useAction, useHeld, useHost, usePageSlot, useRegistry, useWorkspace } from "@earendil-works/pi-roam/v1/web";
+import { ChatBubbleIcon, CloseIcon, DescriptionIcon, ErrorLine, HostedView, TerminalIcon, plugin, slotOf, useAction, useComponent, useHeld, useHost, usePageSlot, useRegistry, useWorkspace } from "@earendil-works/pi-roam/v1/web";
 import { SessionFrame } from "@earendil-works/pi-roam/v1/web/coding";
-import { FilePane } from "@earendil-works/pi-roam/v1/web/files";
+import { FilePane, TextFileEditor } from "@earendil-works/pi-roam/v1/web/files";
 import { CommandScopeProvider, useKeyedCommandScopes, useViewOrder } from "@earendil-works/pi-roam/v1/web/kit";
 import { PaneShown } from "@earendil-works/pi-roam/v1/web/layout";
 import { useMainConversation } from "@earendil-works/pi-roam/v1/web/sessions";
@@ -106,10 +106,14 @@ export function useProjectTabs(workspace: WorkspaceId | undefined, zone: DockZon
         ? { kind: "session", id, session, title: "新会话" } : tab) };
     }),
     select: (id: string | null) => set((previous) => ({ ...previous, active: id })),
-    close: (id: string) => set((previous) => {
-      const tabs = previous.tabs.filter((tab) => tab.id !== id);
-      return { tabs, active: previous.active === id ? tabs.at(-1)?.id ?? null : previous.active };
-    }),
+    close: (id: string) => {
+      const pane = `[data-forge-editor-place="${CSS.escape(workspace ?? "")}"][data-zone="${zone}"][data-forge-menu-id="${CSS.escape(id)}"]`;
+      if (document.querySelector(`${pane} [data-forge-editor-dirty]`) && !window.confirm("此标签页有未保存的更改。仍要关闭吗？")) return;
+      set((previous) => {
+        const tabs = previous.tabs.filter((tab) => tab.id !== id);
+        return { tabs, active: previous.active === id ? tabs.at(-1)?.id ?? null : previous.active };
+      });
+    },
     piece: (id: string, piece: readonly string[]) => set((previous) => ({
       ...previous, tabs: previous.tabs.map((tab) =>
         tab.id === id && (tab.kind === "thing" || tab.kind === "terminal") ? { ...tab, piece } : tab),
@@ -173,11 +177,14 @@ export function isConversationTab(tab: ProjectTab | undefined) {
 export function ProjectTabPanels({ workspace, tabs, zone, hidden, viewTools }: {
   workspace: WorkspaceId; tabs: ReturnType<typeof useProjectTabs>; zone: DockZone; hidden?: boolean; viewTools?: HTMLElement | null;
 }) {
-  return tabs.tabs.filter((tab) => tab.id === tabs.active?.id || isConversationTab(tab)).map((tab) => {
+  const editor = useComponent(TextFileEditor);
+  return tabs.tabs.filter((tab) => tab.id === tabs.active?.id || isConversationTab(tab) ||
+    (editor && (tab.kind === "file" || tab.kind === "session-file"))).map((tab) => {
     const shown = !hidden && tab.id === tabs.active?.id;
     return <div className="forge-ui-pane forge-ui-project-tab-pane" data-zone={zone} data-forge-project-tab={tab.kind}
       data-forge-menu-area={isConversationTab(tab) ? tab.kind === "draft" ? "draft" : "chat" : "workspace"}
       data-forge-menu-id={tab.id}
+      data-forge-editor-place={workspace}
       key={tab.id} hidden={!shown} role="tabpanel" aria-label={tab.title}>
       <PaneShown value={shown}><div className="forge-ui-pane-content">
         <ProjectTabContent workspace={workspace} tab={tab} zone={zone} viewTools={viewTools} onPiece={(piece) => tabs.piece(tab.id, piece)}
@@ -192,9 +199,14 @@ function ProjectTabContent({ workspace, tab, onPiece, onStarted, viewTools, zone
   zone: DockZone; viewTools?: HTMLElement | null;
 }) {
   const git = useProjectGit();
-  if (tab.kind === "file") return tab.diff && git
-    ? <git.Diff workspace={workspace} machine={tab.machine} path={tab.path} />
-    : <ProjectFile workspace={workspace} key={tab.id} tab={tab} />;
+  const editor = useComponent(TextFileEditor);
+  if (tab.kind === "file") {
+    const diff = tab.diff && git;
+    return <>
+      {(!diff || editor) && <ProjectFile workspace={workspace} key={tab.id} tab={tab} hidden={!!diff} />}
+      {diff && <diff.Diff workspace={workspace} machine={tab.machine} path={tab.path} />}
+    </>;
+  }
   if (tab.kind === "conversation-diff") return git?.ConversationDiff
     ? <git.ConversationDiff workspace={tab.workspace} record={tab.record} file={tab.file} />
     : <p className="forge-ui-project-status">Git 管理插件未启用。</p>;
@@ -246,7 +258,17 @@ export function ProjectFileActions({ workspace, tab, toggle }: {
   return git && <git.Toggle workspace={workspace} machine={tab.machine} path={tab.path} active={!!tab.diff} toggle={toggle} />;
 }
 
-function ProjectFile({ workspace, tab }: { workspace: WorkspaceId; tab: Extract<ProjectTab, { kind: "file" }> }) {
+function ProjectFile({ workspace, tab, hidden }: { workspace: WorkspaceId; tab: Extract<ProjectTab, { kind: "file" }>; hidden: boolean }) {
+  const Editor = useComponent(TextFileEditor);
+  return (
+    <section className="forge-ui-file-preview" aria-label={tab.title} hidden={hidden} style={Editor ? { flex: 1, minHeight: 0 } : undefined}>
+      {Editor ? <Editor workspace={workspace} machine={tab.machine} path={tab.path}
+        fallback={<ProjectFilePreview workspace={workspace} tab={tab} />} /> : <ProjectFilePreview workspace={workspace} tab={tab} />}
+    </section>
+  );
+}
+
+function ProjectFilePreview({ workspace, tab }: { workspace: WorkspaceId; tab: Extract<ProjectTab, { kind: "file" }> }) {
   const held = useHeld(Files, { workspace, machine: tab.machine }, [] as const);
   const { run, error } = useAction(held.kind === "ready" ? held.held : undefined);
   const [content, setContent] = useState<FileContent>();
@@ -263,7 +285,7 @@ function ProjectFile({ workspace, tab }: { workspace: WorkspaceId; tab: Extract<
     return () => { live = false; };
   }, [files, run, tab.path, revision]);
   return (
-    <section className="forge-ui-file-preview" aria-label={tab.title}>
+    <>
       {git && <git.Sync workspace={workspace} refresh={reloadFile} />}
       {files && <button type="button" onClick={reloadFile}>刷新文件</button>}
       <ErrorLine text={error ?? (held.kind === "failed" ? held.error : undefined)} />
@@ -275,6 +297,6 @@ function ProjectFile({ workspace, tab }: { workspace: WorkspaceId; tab: Extract<
           window.location.assign(download.url);
         })}>下载文件</button>
       )}
-    </section>
+    </>
   );
 }

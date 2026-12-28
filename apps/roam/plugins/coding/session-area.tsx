@@ -115,7 +115,7 @@ export const SessionArea = memo(function SessionArea({
 						icon: entry?.icon,
 						closable: true,
 						unseen: grid.unseen.includes(pane),
-						keepMounted: entry === undefined ? kept.of.get(pane) === true : entry.keepMounted,
+						keepMounted: entry?.keepMounted === true || kept.of.get(pane) === true,
 						content: (
 							<ViewContent
 								act={act}
@@ -313,13 +313,20 @@ export const ViewContent = memo(function ViewContent({
 	}, [act, pane, shown]);
 	const onPiece = useCallback<OnPiece>((next, how) => act.piece(pane, next, how), [act, pane]);
 	const keep = useCallback((value: boolean | undefined) => onKeep(pane, value), [onKeep, pane]);
+	const keepSide = useCallback((value: boolean) => keep(value ? true : undefined), [keep]);
 	if (entry !== undefined)
 		return (
 			<div className={className} data-coding-view={pane}>
 				{conversation === undefined ? (
 					<Skeleton data-coding-view-loading="" />
 				) : (
-					<entry.component conversation={conversation} onPiece={onPiece} piece={piece} session={session} />
+					<entry.component
+						conversation={conversation}
+						onKeepMounted={keepSide}
+						onPiece={onPiece}
+						piece={piece}
+						session={session}
+					/>
 				)}
 			</div>
 		);

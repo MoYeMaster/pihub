@@ -835,6 +835,8 @@ export type SidePartProps<V> = {
 	readonly session: SessionId;
 	readonly conversation: ConversationKey;
 	readonly route: ViewRoute<V>;
+	/** Requests that the current view stay mounted when another tab shows. */
+	readonly onKeepMounted?: ((keep: boolean) => void) | undefined;
 };
 
 /**
@@ -846,6 +848,7 @@ type SideHostProps = {
 	readonly conversation: ConversationKey;
 	readonly piece: readonly string[];
 	readonly onPiece: OnPiece;
+	readonly onKeepMounted?: ((keep: boolean) => void) | undefined;
 };
 
 /**
@@ -981,10 +984,11 @@ export function sidePart<V>(entry: SideEntry<V> & { readonly route?: RouteShape<
 	const { component: Entry, route: shape, commands: Commands, tabName: TabName, token } = entry;
 	// The entry's route is parsed here, with its own shape, so its one `V` never leaves this function; an entry has no
 	// shape only where `V` is `undefined` (the overloads).
-	const Hosted = ({ session, conversation, piece, onPiece }: SideHostProps) =>
+	const Hosted = ({ session, conversation, piece, onPiece, onKeepMounted }: SideHostProps) =>
 		createElement(Entry, {
 			session,
 			conversation,
+			onKeepMounted,
 			route: useHostedRoute(shape, piece, onPiece) as ViewRoute<V>,
 		});
 	// Its commands open it through the area's opener, typed by this entry's own token.

@@ -20,6 +20,8 @@ export type LspLaunch = (
 ) & {
 	args?: readonly string[];
 	env?: Readonly<Record<string, string>>;
+	/** Provider settings included in the standard LSP initialize request. */
+	initializationOptions?: unknown;
 	/** Releases launch resources after the transport closes and the child exits. */
 	dispose?: () => void | Promise<void>;
 };

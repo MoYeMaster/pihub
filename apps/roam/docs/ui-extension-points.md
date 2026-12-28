@@ -158,6 +158,7 @@ Rules: target-api §18 ("Tool cards", the transcript's extension points, `Sessio
 | --- | --- | --- |
 | `CommandGroup`, `CommandItem`, `CommandMenuButton` | `/v1/web/commands` | a command menu page's choices; the menu's button |
 | `fileViewer(self, viewer)` (`FileViewers`), `FilesPane`, `FilePane`, `FolderPicker`, `FilePicker`, `FileLinksProvider` | `/v1/web/files` | how files show; the files' views; the pickers |
+| `TextFileEditor` | `/v1/web/files` | optional editor for the built-in text viewer; receives the original preview as a fallback |
 | `homePart(self, part)` (`HomeParts`), the squares (`ThingSquare`, `ProviderSquare`, `Act`, `Hero`, …) | `/v1/web/home` | a tile on Home for your app (recipes.md, "I want my app on Home: a tile"); Home's pieces |
 | `preferenceView`, `preferenceSection`, `profileRow` (`PreferenceViews`, `PreferenceSections`, `ProfileRows`) | `/v1/web/preferences` | a preference's row, a section of the person's settings, a profile row |
 | `ModelPicker`, `ProviderMark`, `ModelCommands`, `ModelChoices`, `ThinkingChoices`, `ModelsRow`, … | `/v1/web/providers` | model choice and providers' rows |

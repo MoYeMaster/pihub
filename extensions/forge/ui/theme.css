@@ -35,6 +35,10 @@
   inline-size: max(12.5rem, var(--rail-width, var(--forge-rail-width)));
 }
 
+[data-coding-app="desktop"] > [data-coding-sidebar][data-collapsed]:has(.forge-ui-rail) {
+  padding-block-start: 0;
+}
+
 [data-coding-sidebar][data-row-free] {
   --host-title-row: var(--app-title-row);
 }
@@ -145,6 +149,8 @@
 }
 
 [data-title-bar]:not([data-top-bar="row"]):has(> .forge-ui-title-search) { position: relative; }
+
+[data-title-bar] [data-forge-sidebar-toggle] { margin-inline: 0; }
 
 .forge-ui-history { display: flex; align-items: center; }
 .forge-ui-history button:disabled { opacity: 0.35; cursor: default; }
@@ -307,6 +313,7 @@
 [data-coding-sidebar][data-collapsed] :is(.forge-ui-activity-layout, .forge-ui-rail-panes[data-single]) {
   grid-template-columns: var(--forge-activity-width);
 }
+[data-coding-sidebar][data-collapsed] [data-coding-compact-top] { display: none; }
 [data-coding-sidebar][data-collapsed] .forge-ui-activity-panel { display: none; }
 [data-coding-sidebar][data-collapsed] .forge-ui-activity-toolbar { display: none; }
 [data-coding-sidebar][data-collapsed] .forge-ui-activity-bar { padding-block-end: var(--semantic-dimension-space-padding-x-small); }

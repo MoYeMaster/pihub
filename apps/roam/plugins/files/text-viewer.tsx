@@ -5,9 +5,9 @@
 // here. A line asked for (`FileViewerProps.line`) is marked by a band behind it in the gutter and the text, under their
 // words (the last line for one past the file's end).
 
-import { CodeText, codeLanguage } from "@earendil-works/pi-roam/v1/web";
-import { type CSSProperties, useMemo } from "react";
-import type { FileViewer, FileViewerProps } from "./contract.web.ts";
+import { CodeText, codeLanguage, useComponent } from "@earendil-works/pi-roam/v1/web";
+import { type CSSProperties, useEffect, useMemo } from "react";
+import { type FileViewer, type FileViewerProps, TextFileEditor } from "./contract.web.ts";
 import styles from "./files.module.css";
 import { messages } from "./messages.ts";
 import { useViewerText } from "./viewer-load.ts";
@@ -22,7 +22,23 @@ export const TEXT_VIEWER: FileViewer = {
 };
 
 /** File `file`'s text (see the file's head). */
-function TextViewer({ file, onStatus, line }: FileViewerProps) {
+function TextViewer(props: FileViewerProps) {
+	const { at, file, line, onKeepMounted, onStatus } = props;
+	const Editor = useComponent(TextFileEditor);
+	const editable = Editor !== undefined && at !== undefined;
+	useEffect(() => {
+		if (editable) onStatus({ kind: "shown" });
+	}, [editable, onStatus]);
+	const preview = <StaticTextViewer {...props} />;
+	return Editor === undefined || at === undefined ? (
+		preview
+	) : (
+		<Editor {...at} fallback={preview} line={line} onKeepMounted={onKeepMounted} path={file.path} />
+	);
+}
+
+/** The static source preview remains available where the editor can't take the file. */
+function StaticTextViewer({ file, onStatus, line }: FileViewerProps) {
 	const text = useViewerText(file, onStatus);
 	return text === undefined ? null : <NumberedText language={codeLanguage(file.name)} line={line} text={text} />;
 }

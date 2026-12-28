@@ -1,7 +1,7 @@
 import { Tooltip } from "@earendil-works/elanor-react";
 import { type SessionId, pathBelow } from "@earendil-works/pi-roam/v1";
-import { type ConversationKey, INPUT_ENTRY, saidParts } from "@earendil-works/pi-roam/v1/harness";
-import { AgentConversation, ChatEntry } from "@earendil-works/pi-roam/v1/sessions";
+import { type ConversationKey, INPUT_ENTRY, inputAuthor, saidParts } from "@earendil-works/pi-roam/v1/harness";
+import { AgentConversation, ChatEntry, ROOT_MAIN } from "@earendil-works/pi-roam/v1/sessions";
 import type { MachineId } from "@earendil-works/pi-roam/v1/environments";
 import { type AssistantMessage, type ConversationView, type EntryRecord, CheckIcon, ErrorLine, KeyboardArrowDownIcon, Menu, RefreshIcon, createPortal, plugin, useAction, useHeld, usePageSlot, useWorkspace } from "@earendil-works/pi-roam/v1/web";
 import { useMainConversation } from "@earendil-works/pi-roam/v1/web/sessions";
@@ -374,10 +374,14 @@ function promptTextOf(entry: EntryRecord) {
 function snippet(value: string) {
 	return value.trim().replace(/\s+/g, " ").slice(0, 180);
 }
-function isPromptEntry(entry: EntryRecord) {
+function isPromptEntry(entry: EntryRecord, conversation: ConversationKey) {
 	if (entry.kind === "pi.reset" || entry.kind === "pi.assistant") return false;
 	if (ChatEntry.is(entry)) return true;
-	if (entry.kind === INPUT_ENTRY || entry.kind === "pi.user") return true;
+	if (entry.kind === INPUT_ENTRY) {
+		// The main conversation's prompts are people's; subagent reports and messages between agents continue its turn.
+		return conversation === ROOT_MAIN ? inputAuthor(entry)?.kind === "person" : true;
+	}
+	if (entry.kind === "pi.user") return true;
 	return entry.model?.some((message) => message.role === "user") ?? false;
 }
 const count = new Intl.NumberFormat();
@@ -437,12 +441,34 @@ function ChangesCard({ summary, openTab, onRevertAll, onRevertFile, pending }: {
 	</div>;
 }
 
-export function ConversationChanges(props: { root: HTMLElement; session: SessionId; workspace?: ProjectScope["workspace"];
-	open: (target: { record: string; file?: string; title?: string }) => void }) {
-	return props.workspace ? <TrackedChanges {...props} workspace={props.workspace} /> : null;
+function useTranscriptConversations(root: HTMLElement) {
+	const [conversations, setConversations] = useState<ConversationKey[]>([]);
+	useEffect(() => {
+		const collect = () => {
+			const next = [...new Set([...root.querySelectorAll<HTMLElement>("[data-transcript]")]
+				.map((element) => element.dataset.transcript as ConversationKey | undefined)
+				.filter((value): value is ConversationKey => !!value))];
+			setConversations((previous) => previous.length === next.length && previous.every((value, i) => value === next[i])
+				? previous : next);
+		};
+		const observer = new MutationObserver(collect);
+		observer.observe(root, { childList: true, subtree: true, attributes: true, attributeFilter: ["data-transcript"] });
+		collect();
+		return () => observer.disconnect();
+	}, [root]);
+	return conversations;
 }
 
-function TrackedChanges({ root, session, workspace, open }: { root: HTMLElement; session: SessionId; workspace: ProjectScope["workspace"];
+export function ConversationChanges(props: { root: HTMLElement; session: SessionId; workspace?: ProjectScope["workspace"];
+	open: (target: { record: string; file?: string; title?: string }) => void }) {
+	const conversations = useTranscriptConversations(props.root);
+	if (!props.workspace) return null;
+	return <>{conversations.map((conversation) => <TrackedChanges key={conversation} {...props}
+		workspace={props.workspace!} conversation={conversation} />)}</>;
+}
+
+function TrackedChanges({ root, session, workspace, open, conversation }: { root: HTMLElement; session: SessionId;
+	workspace: ProjectScope["workspace"]; conversation: ConversationKey;
 	open: (target: { record: string; file?: string; title?: string }) => void }) {
 	const { location } = useLocation(workspace);
 	const { talk, ready, bump, pending: busy } = useGit(workspace, location);
@@ -458,10 +484,8 @@ function TrackedChanges({ root, session, workspace, open }: { root: HTMLElement;
 		} else window.alert("撤回失败，请检查当前文件内容后再试。");
 	}
 	const targets = useChangeTargets(root);
-	const main = useMainConversation(session);
-	const conversation = main.kind === "ready" ? main.main : undefined;
-	const identity = `${session}:${conversation ?? ""}`;
-	const hold = useHeld(AgentConversation, conversation ? { session, conversation } : undefined, ["view"] as const);
+	const identity = `${session}:${conversation}`;
+	const hold = useHeld(AgentConversation, { session, conversation }, ["view"] as const);
 	const view = hold.kind === "ready" ? hold.held.data.view as ConversationView | null : undefined;
 	const entries = view?.entries;
 	const hasEntries = !!entries;
@@ -504,7 +528,7 @@ function TrackedChanges({ root, session, workspace, open }: { root: HTMLElement;
 				continue;
 			}
 			// A message sent while a turn is working steers that turn; once that turn is finished, a new message starts the next.
-			if (isPromptEntry(entry)) {
+			if (isPromptEntry(entry, conversation)) {
 				if (prompt === undefined) prompt = entry.id;
 				else if (results[keyOf(prompt)]) { unpaired.push(prompt); prompt = entry.id; }
 				continue;
@@ -513,7 +537,7 @@ function TrackedChanges({ root, session, workspace, open }: { root: HTMLElement;
 		}
 		if (prompt !== undefined) unpaired.push(prompt);
 		return { pairs, unpaired, active: prompt };
-	}, [entries, results, keyOf]);
+	}, [entries, results, keyOf, conversation]);
 	const assistantTargets = useMemo(() => {
 		const listed: ChangeTarget[] = [...targets.entries];
 		const known = new Set(listed.map((target) => target.id));

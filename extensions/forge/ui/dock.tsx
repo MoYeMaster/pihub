@@ -8,7 +8,7 @@ import { useRoute } from "@earendil-works/pi-roam/v1/web/kit";
 import { type CSSProperties, type PointerEvent, useCallback, useContext, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { ChatActions } from "./chat-actions.tsx";
 import { ChatFileLinks } from "./chat-file-links.tsx";
-import { ChatPresentation } from "./chat-presentation.tsx";
+import { ChatPresentation, SubagentPresentation } from "./chat-presentation.tsx";
 import { RegionContextMenu } from "./context-menu.tsx";
 import { DockSplitter, useDockWidth, useDockZoom } from "./dock-splitter.tsx";
 import { CurrentProject, EmbeddedSession, isConversationTab, ProjectFileActions, ProjectTabItems, ProjectTabPanels, useProjectTabs } from "./project-tabs.tsx";
@@ -352,7 +352,8 @@ function SessionDock(props: PaneLayoutProps & { session?: WorkspaceId }) {
               {session && (isChat || isSubagentPane(pane)) ? (
                 <ChatFileLinks session={session as SessionId} workspace={project ?? undefined} destination={destination}
                   onOpenFile={fullscreen === "floating" ? () => setZoom(zone) : undefined}>
-                  {isChat ? <ChatPresentation session={session as SessionId} workspace={project ?? undefined} destination={destination}>{content}</ChatPresentation> : content}
+                  {isChat ? <ChatPresentation session={session as SessionId} workspace={project ?? undefined} destination={destination}>{content}</ChatPresentation>
+                    : <SubagentPresentation session={session as SessionId} workspace={project ?? undefined} destination={destination}>{content}</SubagentPresentation>}
                 </ChatFileLinks>
               ) : content}
             </div></PaneShown>
@@ -389,7 +390,8 @@ function EmbeddedSessionDock({ session, panes, focused, viewTools, zone }: PaneL
           {item.header}
           {(item.pane === TRANSCRIPT || isSubagentPane(item.pane)) ? (
             <ChatFileLinks session={session} workspace={project ?? undefined} destination={destination}>
-              {item.pane === TRANSCRIPT ? <ChatPresentation session={session} workspace={project ?? undefined} destination={destination}>{item.content}</ChatPresentation> : item.content}
+              {item.pane === TRANSCRIPT ? <ChatPresentation session={session} workspace={project ?? undefined} destination={destination}>{item.content}</ChatPresentation>
+                : <SubagentPresentation session={session} workspace={project ?? undefined} destination={destination}>{item.content}</SubagentPresentation>}
             </ChatFileLinks>
           ) : item.content}
         </PaneShown>

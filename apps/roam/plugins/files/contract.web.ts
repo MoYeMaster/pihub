@@ -133,7 +133,25 @@ export type FileViewerProps = {
 	readonly file: ViewedFile;
 	readonly onStatus: (status: ViewerStatus) => void;
 	readonly line?: number | undefined;
+	/** Where the file is open, if the viewer is hosted by a workspace. */
+	readonly at?: FileEditorLocation | undefined;
+	readonly onKeepMounted?: ((keep: boolean) => void) | undefined;
 };
+
+/** Where a text file is being shown. */
+export type FileEditorLocation = { readonly workspace: WorkspaceId; readonly machine: MachineId };
+
+/** A text file's optional editor, with the native preview to show if it can't be edited. */
+export type TextFileEditorProps = FileEditorLocation & {
+	readonly path: string;
+	readonly line?: number | undefined;
+	readonly fallback: ReactNode;
+	/** Keeps editor state while another tab shows; call with false when the editor unmounts. */
+	readonly onKeepMounted?: ((keep: boolean) => void) | undefined;
+};
+
+/** Optional editor for the text viewer. With no contribution, the native preview is unchanged. */
+export const TextFileEditor = filesWeb.component<TextFileEditorProps>("text-file-editor");
 
 /**
  * A way to show files, a choice in the File pane's viewers menu (`title`, "Page", "Picture") for the names whose

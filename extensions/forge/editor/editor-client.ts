@@ -34,10 +34,12 @@ export type EditorDiagnostic = {
 export type EditorLocation = { readonly path: string; readonly line: number; readonly column: number };
 
 /** The host assigns a fresh id to each open, even when the location is unchanged. */
-export type EditorOpenRequest = { readonly id: number } & (
-	| EditorLocation
-	| { readonly path: string; readonly line?: number; readonly column?: number }
-);
+export type EditorOpenRequest = {
+	readonly id: number;
+	readonly path: string;
+	readonly line?: number;
+	readonly column?: number;
+};
 
 /** A project-scoped client. The server verifies the expected revision in every write, including an overwrite. */
 export type EditorClient = {

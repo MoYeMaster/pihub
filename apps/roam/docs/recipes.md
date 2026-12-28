@@ -1380,6 +1380,19 @@ fileViewer(self, {
 
 See: target [§18](target-api.md#18-reusing-built-ins) (`FileViewers`, `FilePane`).
 
+### I want to edit files in the text viewer
+
+Contribute the optional `TextFileEditor` component from `/v1/web/files` without replacing the Files pane or its other
+viewers. It gets the workspace, machine, absolute path, requested line, and the original read-only preview as
+`fallback`. Render that fallback for files your editor can't take. Do not treat the supplied path as permission to
+write: [check machine access for the person](#i-want-my-plugin-to-work-on-a-machine-for-a-person) on the server.
+
+```tsx
+self.contribute(Components, [componentOf(TextFileEditor, OpenEditor)]);
+```
+
+Forge Editor's `extensions/forge/editor/web.tsx` is a working example. See also [UI extension points](ui-extension-points.md).
+
 ### I want another transcript or composer for every session
 
 The transcript and the composer are the tokens `Transcript` and `SessionComposer`. Replace one everywhere (the coding

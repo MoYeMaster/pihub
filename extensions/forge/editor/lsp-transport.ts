@@ -15,13 +15,20 @@ export interface LspTransport {
 }
 
 /** Starts a trusted command without a shell, or connects to a server already on this device. */
-export async function openLspTransport(launch: LspLaunch, rootPath: string, signal: AbortSignal): Promise<LspTransport> {
+export async function openLspTransport(
+	launch: LspLaunch,
+	rootPath: string,
+	signal: AbortSignal,
+): Promise<LspTransport> {
 	const ended = new AbortController();
 	const command = launch.command;
 	let child: ReturnType<typeof startChild> | undefined;
 	let socket: Socket | undefined;
 	let closing: Promise<void> | undefined;
-	const close = () => closing ??= closeTransport(socket, child, launch.dispose);
+	const close = () => {
+		closing ??= closeTransport(socket, child, launch.dispose);
+		return closing;
+	};
 	try {
 		signal.throwIfAborted();
 		if (command !== undefined) child = startChild(command, launch, rootPath, ended);
@@ -34,6 +41,7 @@ export async function openLspTransport(launch: LspLaunch, rootPath: string, sign
 			}
 			case "tcp":
 				socket = await connectLoopback(launch.port, child ? "starting" : "running", ready);
+				socket.on("error", (error) => ended.abort(error));
 				socket.once("close", () => ended.abort());
 				return { input: socket, output: socket, ended: ended.signal, close };
 		}
@@ -53,7 +61,9 @@ function startChild(command: string, launch: LspLaunch, rootPath: string, ended:
 	const closed = new Promise<void>((resolve) => {
 		process.once("close", () => resolve());
 	});
-	process.once("exit", (code, signal) => ended.abort(new Error(`forge.editor: language server exited (${signal ?? code})`)));
+	process.once("exit", (code, signal) =>
+		ended.abort(new Error(`forge.editor: language server exited (${signal ?? code})`)),
+	);
 	process.on("error", (error) => ended.abort(error));
 	// A child can exit before the JSON-RPC connection installs its stream listeners.
 	process.stdin.on("error", (error) => ended.abort(error));
@@ -74,13 +84,18 @@ async function connectLoopback(port: number, server: "starting" | "running", sig
 			return socket;
 		} catch (error) {
 			socket.destroy();
-			if (server === "running" || !(error instanceof Error && "code" in error && error.code === "ECONNREFUSED")) throw error;
+			if (server === "running" || !(error instanceof Error && "code" in error && error.code === "ECONNREFUSED"))
+				throw error;
 			await delay(100, undefined, { signal, ref: false });
 		}
 	}
 }
 
-async function closeTransport(socket: Socket | undefined, child: ReturnType<typeof startChild> | undefined, dispose: LspLaunch["dispose"]) {
+async function closeTransport(
+	socket: Socket | undefined,
+	child: ReturnType<typeof startChild> | undefined,
+	dispose: LspLaunch["dispose"],
+) {
 	try {
 		socket?.destroy();
 		if (child) {
