@@ -2,12 +2,32 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import {
-  canMoveNode, canonicalTree, groupKey, legacyTree, moveNode, parentOf, RAIL_ROOT, sameTree,
+  canMoveNode, canonicalTree, groupKey, legacyTree, moveNode, parentOf, RAIL_ROOT, reconcileTree, removeNode, sameTree,
 } from "../rail-tree.ts";
 
 const folders = [{ id: "a", name: "A" }, { id: "b", name: "B" }];
 
 describe("rail-tree", () => {
+  it("preserves hidden parents across stored reloads and promotes their children only on confirmed deletion", () => {
+    const tree = {
+      [RAIL_ROOT]: [groupKey("a"), groupKey("b")],
+      a: ["thing:board"],
+      b: [],
+      "thing:board": ["session:child", "thing:canvas"],
+      "session:child": [],
+      "thing:canvas": [],
+    };
+    const off = reconcileTree(folders, tree, ["session:child"]);
+    assert.deepEqual(off, tree);
+    const reloaded: typeof tree = JSON.parse(JSON.stringify(off));
+    assert.deepEqual(reconcileTree(folders, reloaded, []), tree);
+    assert.deepEqual(reconcileTree(folders, reloaded, ["thing:board", "thing:canvas", "session:child"]), tree);
+    const removed = removeNode(reloaded, "thing:board");
+    assert.deepEqual(removed.a, ["session:child", "thing:canvas"]);
+    assert.equal(removed["thing:board"], undefined);
+    assert.deepEqual(reconcileTree(folders, removed, ["session:child"]), removed);
+  });
+
   it("reads legacy folder memberships and appends unassigned items to the root", () => {
     const legacy = legacyTree(folders, { "session:1": "a", "thing:2": "b" });
     assert.deepEqual(legacy, {

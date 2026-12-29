@@ -1,28 +1,12 @@
-import type { Context, Reference } from "@earendil-works/pi-roam/v1";
-import type { Secrets } from "@earendil-works/pi-roam/v1/server/secrets";
+import type { ProviderTypeId, SignInMethod } from "@earendil-works/pi-roam/v1/providers";
 import { parseQuota, type Quota } from "./usage.ts";
-import { readCredential, type StoredCredential, saveCredential } from "./vault.ts";
 
 /** The JSON answer of a live quota lookup (`UsageQuota.check`). */
 export type QuotaAnswer = { at?: number; list?: Quota[]; error?: string; account?: string; plan?: string };
 
-/** What a vendor lookup needs of the server: Pi Roam's data directory, its `Secrets` facet and the caller's context. */
-export type QuotaContext = {
-	readonly dataDir?: string;
-	readonly secrets?: Reference<typeof Secrets>;
-	readonly ctx: Context;
-};
-
-const CODEX_TOKEN_URL = "https://auth.openai.com/oauth/token";
-const CHATGPT_TOKEN_URL = "https://auth.openai.com/api/accounts/oauth/token";
-const ANTHROPIC_TOKEN_URL = "https://platform.claude.com/v1/oauth/token";
-const ANTHROPIC_CLIENT_ID = "9d1c250a-e61b-44d9-88ed-5944d1962f5e";
-const CODEX_CLIENT_ID = "app_EMoamEEZ73f0CkXaXp7hrann";
 const CHATGPT_USAGE_URL = "https://chatgpt.com/backend-api/wham/usage";
 const ANTHROPIC_USAGE_URL = "https://api.anthropic.com/api/oauth/usage";
 const JWT_CLAIM = "https://api.openai.com/auth";
-const DIRECT_SCOPE = "chatgpt.tokens.use.direct";
-const EXPIRY_MARGIN = 3 * 60 * 1000;
 const supported = new Set(["openai", "openai-codex", "anthropic", "deepseek", "openrouter"]);
 
 /** DeepSeek balance (CNY/USD) or OpenRouter credits, with the key from Pi Roam's provider credential. */
@@ -94,149 +78,15 @@ async function usageWithToken(access: string, accountId: string, request: typeof
 	}
 }
 
-function isDirectChatGPT(credential: Record<string, unknown>, providerType: string): boolean {
-	const scopes = credential.scopes;
-	return (
-		(Array.isArray(scopes) && scopes.includes(DIRECT_SCOPE)) ||
-		(providerType === "openai" && typeof credential.clientId === "string")
-	);
-}
-
-/** Refreshes an OAuth credential the way Pi Roam's own provider flow does, answering the new credential. */
-async function refreshOAuth(
-	credential: Record<string, unknown>,
-	providerType: string,
-	request: typeof fetch,
-): Promise<Record<string, unknown> | undefined> {
-	const refresh = typeof credential.refresh === "string" ? credential.refresh : "";
-	if (!refresh) return undefined;
-	if (providerType === "anthropic") {
-		try {
-			const res = await request(ANTHROPIC_TOKEN_URL, {
-				method: "POST",
-				redirect: "error",
-				headers: { "Content-Type": "application/json", Accept: "application/json" },
-				body: JSON.stringify({
-					grant_type: "refresh_token",
-					client_id: ANTHROPIC_CLIENT_ID,
-					refresh_token: refresh,
-				}),
-				signal: AbortSignal.timeout(15000),
-			});
-			if (!res.ok) return undefined;
-			const data = (await res.json()) as { access_token?: unknown; refresh_token?: unknown; expires_in?: unknown };
-			if (
-				typeof data.access_token !== "string" ||
-				typeof data.refresh_token !== "string" ||
-				typeof data.expires_in !== "number"
-			)
-				return undefined;
-			return {
-				...credential,
-				access: data.access_token,
-				refresh: data.refresh_token,
-				expires: Date.now() + data.expires_in * 1000 - 5 * 60 * 1000,
-			};
-		} catch {
-			return undefined;
-		}
-	}
-	const direct = isDirectChatGPT(credential, providerType);
-	const clientId =
-		typeof credential.clientId === "string" && credential.clientId
-			? credential.clientId
-			: direct
-				? ""
-				: CODEX_CLIENT_ID;
-	if (!clientId) return undefined;
-	const body: Record<string, string> = { grant_type: "refresh_token", refresh_token: refresh, client_id: clientId };
-	if (direct) body.resource = "https://api.openai.com/v1";
-	try {
-		const res = await request(direct ? CHATGPT_TOKEN_URL : CODEX_TOKEN_URL, {
-			method: "POST",
-			redirect: "error",
-			headers: { "Content-Type": "application/x-www-form-urlencoded", Accept: "application/json" },
-			body: new URLSearchParams(body),
-			signal: AbortSignal.timeout(15000),
-		});
-		if (!res.ok) return undefined;
-		const data = (await res.json()) as {
-			access_token?: unknown;
-			refresh_token?: unknown;
-			expires_in?: unknown;
-			scope?: unknown;
-		};
-		if (
-			typeof data.access_token !== "string" ||
-			typeof data.refresh_token !== "string" ||
-			typeof data.expires_in !== "number"
-		)
-			return undefined;
-		const scopes = typeof data.scope === "string" ? data.scope.split(/\s+/).filter(Boolean) : credential.scopes;
-		if (direct && (!Array.isArray(scopes) || !scopes.includes(DIRECT_SCOPE))) return undefined;
-		return {
-			...credential,
-			access: data.access_token,
-			refresh: data.refresh_token,
-			expires: Date.now() + data.expires_in * 1000 - EXPIRY_MARGIN,
-			...(scopes === undefined ? {} : { scopes }),
-		};
-	} catch {
-		return undefined;
-	}
-}
-
-/** Refreshes `stored`'s OAuth credential when it is expired, saving the new one back to Pi Roam's vault. */
-async function freshOAuth(
-	stored: StoredCredential,
-	context: QuotaContext,
-	request: typeof fetch,
-): Promise<{ access: string } | { error: string }> {
-	const credential = stored.credential;
-	if (credential.type !== "oauth" || typeof credential.access !== "string")
-		return { error: "Pi Roam 中此供应商不是 OAuth 登录" };
-	const expires = typeof credential.expires === "number" ? credential.expires : 0;
-	if (expires <= 0 || expires > Date.now() + EXPIRY_MARGIN) return { access: credential.access };
-	if (stored.holder) return { error: "Pi Roam 正在刷新此登录，请稍后再试" };
-	const next = await refreshOAuth(credential, stored.providerType, request);
-	if (!next) return { error: "Pi Roam 中的登录已过期且刷新失败，请重新登录" };
-	if (context.secrets) {
-		const saved = await saveCredential(context.dataDir, context.secrets, stored, next, context.ctx);
-		if (!saved) return { error: "凭据已刷新但未能写回 Pi Roam，请重新登录" };
-	}
-	return { access: next.access as string };
-}
-
-/** ChatGPT / Codex subscription quota with Pi Roam's own stored OAuth credential. */
-async function chatgptStored(
-	stored: StoredCredential,
-	context: QuotaContext,
-	request: typeof fetch,
-): Promise<QuotaAnswer> {
-	const fresh = await freshOAuth(stored, context, request);
-	if ("error" in fresh) return fresh;
-	const accountId =
-		typeof stored.credential.accountId === "string" && stored.credential.accountId
-			? stored.credential.accountId
-			: accountIdOf(fresh.access);
-	return usageWithToken(fresh.access, accountId, request);
-}
-
-/** Claude subscription windows (5h and weekly) with Pi Roam's own Anthropic OAuth credential. */
-async function anthropicStored(
-	stored: StoredCredential,
-	context: QuotaContext,
-	request: typeof fetch,
-): Promise<QuotaAnswer> {
-	const fresh = await freshOAuth(stored, context, request);
-	if ("error" in fresh) return fresh;
+/** Claude subscription windows (5h and weekly) with Pi Roam's resolved access token. */
+async function anthropicUsage(access: string, request: typeof fetch): Promise<QuotaAnswer> {
 	let data: unknown;
 	try {
 		const res = await request(ANTHROPIC_USAGE_URL, {
 			redirect: "error",
 			signal: AbortSignal.timeout(10000),
 			headers: {
-				Authorization: `Bearer ${fresh.access}`,
+				Authorization: `Bearer ${access}`,
 				"anthropic-beta": "oauth-2025-04-20",
 				Accept: "application/json",
 			},
@@ -268,39 +118,31 @@ async function anthropicStored(
 	return { at: Date.now(), list };
 }
 
-/** Live quota for one exact model provider row, using only its stored sign-in. */
+/** Live quota for one exact provider. Its host resolves and, if necessary, refreshes the credential. */
 export async function vendorQuota(
-	row: Parameters<typeof readCredential>[1],
-	context: QuotaContext,
+	providerType: ProviderTypeId,
+	resolve: () => Promise<{ method: SignInMethod; key: string } | null>,
 	request: typeof fetch = fetch,
 ): Promise<QuotaAnswer> {
-	const { providerType } = row;
 	if (!supported.has(providerType)) return { error: "该供应商暂不支持自动查询额度" };
-	if (!context.secrets) return { error: "无法读取 Pi Roam 凭据" };
-	const stored = await readCredential(context.secrets, row, context.ctx);
-	if (!stored) return { error: "未在 Pi Roam 中找到该供应商的登录" };
-	const credential = stored.credential;
+	let credential: Awaited<ReturnType<typeof resolve>>;
+	try {
+		credential = await resolve();
+	} catch {
+		return { error: "Pi Roam 无法获取有效凭据，请重试或检查供应商登录" };
+	}
+	if (!credential) return { error: "未在 Pi Roam 中找到该供应商的登录" };
+	const { method, key } = credential;
 	switch (providerType) {
 		case "openai":
 		case "openai-codex":
-			return chatgptStored(stored, context, request);
+			return method === "oauth" ? usageWithToken(key, accountIdOf(key), request) : { error: "Pi Roam 中此供应商不是 OAuth 登录" };
 		case "anthropic":
-			return anthropicStored(stored, context, request);
+			return method === "oauth" ? anthropicUsage(key, request) : { error: "Pi Roam 中此供应商不是 OAuth 登录" };
 		case "deepseek":
-			return online(
-				"deepseek",
-				credential.type === "api_key" && typeof credential.key === "string" ? credential.key : "",
-				request,
-			);
-		case "openrouter": {
-			const key =
-				credential.type === "api_key" && typeof credential.key === "string"
-					? credential.key
-					: credential.type === "oauth" && typeof credential.access === "string"
-						? credential.access
-						: "";
+			return online("deepseek", method === "api_key" ? key : "", request);
+		case "openrouter":
 			return online("openrouter", key, request);
-		}
 		default:
 			return { error: "该供应商暂不支持自动查询额度" };
 	}

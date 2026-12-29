@@ -1,5 +1,6 @@
 // Observe native Roam tool and run boundaries, including nested code-mode calls and interrupted runs.
-import { type Context, contribute, defineFacet, reportError, withAbortSignal } from "@earendil-works/pi-roam/v1";
+import { randomUUID } from "node:crypto";
+import { type Context, contribute, defineFacet, reportError, withAbortSignal, withoutAbortSignal } from "@earendil-works/pi-roam/v1";
 import { conversationKey, type Location, saidParts } from "@earendil-works/pi-roam/v1/harness";
 import { chord, defineExtension, GenerationTask, hook, LiveDoc, ToolTask } from "@earendil-works/pi-roam/v1/worker";
 import { HarnessPlugins, SessionHarness } from "@earendil-works/pi-roam/v1/worker/harness";
@@ -9,7 +10,8 @@ import { app } from "./plugin.ts";
 export default defineFacet((host) => {
 	contribute(host, app.id("tracking"), (self) => {
 		const harness = self.registry(SessionHarness);
-		const calls = new Map<number, Extract<ToolEvent, { kind: "before" }>>();
+		const worker = randomUUID();
+		const calls = new Map<string, Extract<ToolEvent, { kind: "before" }>>();
 		const runs = new Map<string, Map<string, Location>>();
 
 		self.contribute(HarnessPlugins, [defineExtension({
@@ -17,11 +19,12 @@ export default defineFacet((host) => {
 			hooks: [hook(ToolTask, {
 				async beforeTool(call, api, parent) {
 					const context = withAbortSignal(AbortSignal.timeout(6_000), parent);
+					const taskKey = `${api.conversationId}:${api.taskId}`;
 					const args = call.arguments;
 					const file = call.name === "write" || call.name === "edit" ? args.path
 						: call.name === "bash" || call.name === "powershell" ? "" : undefined;
 					// The hook sees the tool's JSON arguments, not its TypeScript parameters.
-					if (typeof file !== "string" || calls.has(api.taskId)) return;
+					if (typeof file !== "string" || calls.has(taskKey)) return;
 					try {
 						const run = (await api.snapshot(LiveDoc, api.conversationId, context))?.run;
 						if (run?.first === undefined) return;
@@ -43,26 +46,27 @@ export default defineFacet((host) => {
 							.flatMap((part) => part.type === "text" ? [part.text] : []).join(" ") || "")
 							.trim().replace(/\s+/g, " ").slice(0, 180);
 						const event: ToolEvent = { kind: "before", conversation: api.conversationId,
-							first: run.first, at, task: api.taskId, file: absolute, title };
-						if (!await record(event, context)) return;
-						calls.set(api.taskId, event);
+							first: run.first, worker, at, task: api.taskId, file: absolute, title };
+						calls.set(taskKey, event);
 						// Durable replaces the generation task between rounds; the first entry remains the run's anchor.
 						const key = `${api.conversationId}:${run.first}`;
 						let locations = runs.get(key);
 						if (!locations) runs.set(key, locations = new Map());
 						locations.set(`${at.machine}:${at.folder}`, at);
+						await record(event, context);
 					} catch (error) {
 						// A throwing beforeTool hook would block the coding tool itself.
 						if (!parent.abortSignal?.aborted) reportError("Forge Git: capture tool baseline", error, parent);
 					}
 				},
 				async afterTool(_call, result, api, context) {
-					const before = calls.get(api.taskId);
+					const taskKey = `${api.conversationId}:${api.taskId}`;
+					const before = calls.get(taskKey);
 					if (!before) return;
-					calls.delete(api.taskId);
+					calls.delete(taskKey);
 					const { conversation, first, at, task } = before;
 					const blocked = result.diagnostics?.some((item) => item.code === "blocked" || item.code === "invalid_arguments" || item.code === "tool_unavailable") ?? false;
-					await record({ kind: "after", conversation, first, at, task, blocked }, context);
+					await record({ kind: "after", conversation, first, worker, at, task, blocked }, context);
 				},
 			}), hook(GenerationTask, {
 				async onRunEnd(end, api, context) {
@@ -75,7 +79,8 @@ export default defineFacet((host) => {
 						if (call.conversation === api.conversationId && call.first === end.first) calls.delete(task);
 					}
 					for (const at of locations.values()) await record({ kind: "end", conversation: api.conversationId,
-						first: end.first, at, last: end.last ?? end.first }, context);
+						first: end.first, worker, at, last: end.last ?? end.first,
+						interrupted: end.kind === "unanswered" || end.cut !== undefined }, context);
 				},
 			})],
 		})]);
@@ -84,7 +89,9 @@ export default defineFacet((host) => {
 
 async function record(event: ToolEvent, context: Context): Promise<boolean> {
 	try {
-		const bounded = withAbortSignal(AbortSignal.timeout(event.kind === "end" ? 15_000 : 6_000), context);
+		const deadline = AbortSignal.timeout(event.kind === "end" ? 15_000 : 6_000);
+		// A cancelled tool or run still has to close the snapshot it opened.
+		const bounded = withAbortSignal(deadline, event.kind === "before" ? context : withoutAbortSignal(context));
 		return await chord(async (ctx) => (await ctx.get(DialogueTracking, {})).record(event, ctx), bounded);
 	} catch (error) {
 		// Tracking is observational; a Git failure must not change the tool's outcome.

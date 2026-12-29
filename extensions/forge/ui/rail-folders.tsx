@@ -7,13 +7,13 @@ import {
   Menu, MoreHorizIcon, SheetFrame, createPortal, slotOf, useHost, usePageSlot,
 } from "@earendil-works/pi-roam/v1/web";
 import { type RailModel, type RailRow, RailRowView } from "@earendil-works/pi-roam/v1/web/coding";
-import { type DragEvent, type ReactNode, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { type DragEvent, Fragment, type ReactNode, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { rowReference, SidebarReferenceButton, useAddToChatOption } from "./sidebar-chat.tsx";
 import { InlineSidebarName, SidebarContextMenu, type SidebarOption } from "./sidebar-menu.tsx";
 import { ui } from "./settings.tsx";
 import {
-  canMoveNode, canonicalTree, folderIdOfGroup, groupKey, isGroupKey, legacyTree, moveNode, parentOf, RAIL_ROOT,
-  rawTree, sameTree, type RailFolder, type RailTree,
+  canMoveNode, folderIdOfGroup, groupKey, isGroupKey, moveNode, parentOf, RAIL_ROOT,
+  rawTree, reconcileTree, removeNode, sameTree, type RailFolder, type RailTree,
 } from "./rail-tree.ts";
 
 type Folder = RailFolder;
@@ -89,6 +89,7 @@ export function useRailFolders(workspace: WorkspaceId) {
   const handle = useMemo(() => slotOf(host, FolderSlot, workspace), [host, workspace]);
   const [state, save] = usePageSlot(FolderSlot, workspace);
   const ready = useSyncExternalStore(handle.subscribe, handle.ready, handle.ready);
+  const removed = useMemo(() => new Set<string>(), [workspace]);
   return useMemo(() => {
     const read = () => treeFrom(state);
     const assign = (key: string, parent?: string) => save((previous) => {
@@ -104,13 +105,28 @@ export function useRailFolders(workspace: WorkspaceId) {
       ready,
       folders: state.folders,
       tree: read(),
-      storedTree: state.tree !== undefined,
+      wasRemoved: (key: string) => removed.has(key),
       closed(key: string) {
         if (isGroupKey(key)) return state.folders.find(({ id }) => id === folderIdOfGroup(key))?.closed === true;
         return state.collapsed?.[key] === true;
       },
-      syncTree(next: RailTree) {
-        save((previous) => previous.tree && sameTree(previous.tree, next) ? previous : { ...previous, tree: next });
+      syncTree(visible: readonly string[]) {
+        save((previous) => {
+          const tree = reconcileTree(previous.folders, treeFrom(previous), visible.filter((key) => !removed.has(key)));
+          return sameTree(previous.tree, tree) ? previous : { ...previous, tree };
+        });
+      },
+      confirmRemoval(key: string) {
+        // The native remove call can settle before the rail's live rows update.
+        removed.add(key);
+        save((previous) => {
+          const base = treeFrom(previous);
+          const tree = removeNode(base, key);
+          if (base === tree) return previous;
+          const collapsed = { ...previous.collapsed };
+          delete collapsed[key];
+          return { ...previous, tree, collapsed };
+        });
       },
       parentOf(key: string) {
         const parent = parentOf(read(), key)?.parent;
@@ -159,20 +175,12 @@ export function useRailFolders(workspace: WorkspaceId) {
       },
       remove(id: string) {
         save((previous) => {
-          const tree: Record<string, readonly string[]> = { ...treeFrom(previous) };
-          const key = groupKey(id);
-          const where = parentOf(tree, key);
-          if (where) {
-            const siblings = [...tree[where.parent]!];
-            siblings.splice(where.index, 1, ...(tree[id] ?? []));
-            tree[where.parent] = siblings;
-          }
-          delete tree[id];
+          const tree = removeNode(treeFrom(previous), groupKey(id), id);
           return { ...previous, folders: previous.folders.filter((folder) => folder.id !== id), tree };
         });
       },
     };
-  }, [state, save, ready]);
+  }, [state, save, ready, removed]);
 }
 
 type Layout = ReturnType<typeof useRailFolders>;
@@ -267,15 +275,32 @@ export function RailProjectItems({ workspace, path, model, layout, hasTabView, e
       row.workspaceKind !== Project.name) ?? []),
   ];
   const rowByKey = new Map(rows.map((row) => [railItemKey(row), row]));
-  const itemKeys = rows.map(railItemKey);
-  const tree = useMemo(() => canonicalTree(layout.folders, layout.tree, {}, itemKeys),
-    [layout.folders, layout.tree, itemKeys.join("\0")]);
+  const itemKeys = rows.map(railItemKey).filter((key) => !layout.wasRemoved(key));
+  const tree = reconcileTree(layout.folders, layout.tree, itemKeys);
   const loaded = held.kind === "ready" && things.kind === "ready";
   useEffect(() => {
-    if (!layout.ready || !loaded) return;
-    if (!layout.storedTree || !sameTree(layout.tree, tree)) layout.syncTree(tree);
-  }, [layout.ready, loaded, layout.storedTree, layout.syncTree, layout.tree, tree]);
+    if (layout.ready && loaded && !sameTree(layout.tree, tree)) layout.syncTree(itemKeys);
+  }, [layout, loaded, itemKeys, tree]);
   const folderById = useMemo(() => new Map(layout.folders.map((folder) => [folder.id, folder])), [layout.folders]);
+  const rowModel = useMemo<RailModel>(() => ({
+    ...model,
+    menus: {
+      ...model.menus,
+      menu(row, levels) {
+        const menu = model.menus.menu(row, levels);
+        if (menu.kind !== "ready") return menu;
+        return { ...menu, end: menu.end.map((item) => {
+          if (item.kind !== "dialog" || item.dialog.kind !== "remove") return item;
+          const dialog = item.dialog;
+          return { ...item, dialog: { ...dialog, async remove(ctx) {
+            const answer = await dialog.remove(ctx);
+            layout.confirmRemoval(railItemKey(row));
+            return answer;
+          } } };
+        }) };
+      },
+    },
+  }), [model, layout]);
 
   const drag = useRef<string | undefined>(undefined);
   const [dragging, setDragging] = useState<string>();
@@ -308,7 +333,7 @@ export function RailProjectItems({ workspace, path, model, layout, hasTabView, e
   }
 
   function renderChildren(container: string, className: string, id: string, closed: boolean) {
-    const content = (tree[container] ?? []).map(renderNode).filter(Boolean);
+    const content = (tree[container] ?? []).filter(hasVisibleNode).map(renderNode);
     const containerTarget = drop?.placement === "inside" && drop.parent === container && drop.targetKey === undefined;
     return (
       <div id={id} className={className} data-forge-rail-container={container}
@@ -326,7 +351,7 @@ export function RailProjectItems({ workspace, path, model, layout, hasTabView, e
     const reference = row.kind === "thing" || row.presence.kind !== "inert"
       ? addToChat(() => [rowReference(model, row)]) : undefined;
     const childKeys = tree[key] ?? [];
-    const hasChildren = childKeys.length > 0;
+    const hasChildren = childKeys.some(hasVisibleNode);
     const closed = layout.closed(key);
     const childrenId = `forge-rail-children-${key.replace(/[^a-zA-Z0-9_-]/g, "-")}`;
     const inside = drop?.parent === key && drop.placement === "inside" &&
@@ -349,7 +374,7 @@ export function RailProjectItems({ workspace, path, model, layout, hasTabView, e
                 }}><ChevronRightIcon className="forge-ui-disclosure" /></button>
             ) : <span className="forge-ui-rail-item-toggle-placeholder" aria-hidden="true" />}
             <ProjectReferenceRow name={row.name} option={reference}>
-              <RailRowView model={model} row={row} />
+              <RailRowView model={rowModel} row={row} />
             </ProjectReferenceRow>
           </div>
           {renderChildren(key, "forge-ui-rail-children", childrenId, closed)}
@@ -410,16 +435,20 @@ export function RailProjectItems({ workspace, path, model, layout, hasTabView, e
     );
   }
 
+  function hasVisibleNode(key: string): boolean {
+    return isGroupKey(key) || rowByKey.has(key) || (tree[key] ?? []).some(hasVisibleNode);
+  }
+
   function renderNode(key: string): ReactNode {
     if (isGroupKey(key)) {
       const folder = folderById.get(folderIdOfGroup(key)!);
       return folder ? renderFolder(folder) : null;
     }
     const row = rowByKey.get(key);
-    return row ? drawRow(row) : null;
+    return row ? drawRow(row) : <Fragment key={key}>{(tree[key] ?? []).map(renderNode)}</Fragment>;
   }
 
-  const rootContent = (tree[RAIL_ROOT] ?? []).map(renderNode).filter(Boolean);
+  const rootContent = (tree[RAIL_ROOT] ?? []).filter(hasVisibleNode).map(renderNode);
   const draggedParent = dragging ? parentOf(tree, dragging)?.parent : undefined;
   return (
     <div className="forge-ui-project-items" data-coding-level={workspace} data-coding-places={workspace}

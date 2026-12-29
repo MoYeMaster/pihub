@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { dialogueAnchor } from "../dialogue-anchor.ts";
+import type { EntryRecord } from "@earendil-works/pi-roam/v1/web";
+import { fauxAssistantMessage, fauxToolCall } from "@earendil-works/pi-roam/v1/worker";
+import { dialogueAnchor, dialogueAnchorEntries } from "../dialogue-anchor.ts";
 
 test("interrupted run with a hidden tool result anchors to its activity, not the next prompt", () => {
 	const prompt = { key: "prompt", anchor: "entry:10" };
@@ -17,4 +19,16 @@ test("a subagent run needs no visible prompt to anchor to a nested call or its s
 	const ids = new Map([["script", 21]]);
 	assert.equal(dialogueAnchor([nested], ids, 20, 23), nested);
 	assert.equal(dialogueAnchor([nested, stop], ids, 20, 24), stop);
+});
+
+test("a repeated timestamp or tool ID does not attach a card to another run's activity", () => {
+	const entries = [11, 21].map((id): EntryRecord => ({
+		id: id as EntryRecord["id"],
+		conversationId: 1 as EntryRecord["conversationId"],
+		kind: "pi.assistant",
+		model: [{ ...fauxAssistantMessage([fauxToolCall("write", {}, { id: "reused" })]), timestamp: 100 }],
+	}));
+	const ids = dialogueAnchorEntries(entries);
+	const rows = [{ key: "timestamp", anchor: "run:t:100" }, { key: "tool", anchor: "n:reused/c1" }];
+	assert.equal(dialogueAnchor(rows, ids, 20, 25), undefined);
 });

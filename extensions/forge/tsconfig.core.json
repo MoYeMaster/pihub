@@ -1,7 +1,16 @@
 {
 	"extends": "../../apps/roam/tsconfig.json",
+	"compilerOptions": {
+		"paths": {
+			"@earendil-works/elanor-markdown/react": [
+				"../../node_modules/@earendil-works/elanor-markdown/dist/react/index.d.ts",
+				"../../apps/roam/node_modules/@earendil-works/elanor-markdown/dist/react/index.d.ts"
+			]
+		}
+	},
 	"include": [
 		"../../apps/roam/src/api/v1/web/css.d.ts",
+		"../../apps/roam/src/api/v1/testing/in-page/built-ins.d.ts",
 		"ui/**/*.ts",
 		"ui/**/*.tsx",
 		"space/**/*.ts",
@@ -10,7 +19,13 @@
 		"git/**/*.tsx",
 		"usage/**/*.ts",
 		"usage/**/*.tsx",
-		"sessions/**/*.ts",
-		"sessions/**/*.tsx"
+		"explorer/**/*.ts",
+		"explorer/**/*.tsx",
+		"editor/**/*.ts",
+		"editor/**/*.tsx",
+		"../pigdev/**/*.ts",
+		"../pigdev/**/*.tsx",
+		"../test/**/*.ts",
+		"../test/**/*.tsx"
 	]
 }

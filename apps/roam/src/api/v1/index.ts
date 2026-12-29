@@ -459,6 +459,8 @@ export {
 	withAbortSignal,
 	/** A child of a context with its own `cancel(reason)`. */
 	withCancel,
+	/** Keeps the context's values while detaching mandatory cleanup from caller cancellation. */
+	withoutAbortSignal,
 } from "@earendil-works/chord/context";
 export type { JsonValue } from "@earendil-works/chord/json";
 /** What `until` follows: a reference's state, a member, any watchable. */

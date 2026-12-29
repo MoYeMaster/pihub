@@ -1,4 +1,4 @@
-import { Server, WorkspaceId, bool, editor, event, lit, method, num, obj, str, union, viewer, type Static } from "@earendil-works/pi-roam/v1";
+import { Server, WorkspaceId, bool, editor, event, lit, method, num, obj, opt, str, union, viewer, type Static } from "@earendil-works/pi-roam/v1";
 import { Location } from "@earendil-works/pi-roam/v1/harness";
 import { MachineId } from "@earendil-works/pi-roam/v1/environments";
 import { FilePath } from "@earendil-works/pi-roam/v1/files";
@@ -6,11 +6,11 @@ import { app } from "./plugin.ts";
 import { messages } from "./messages.ts";
 export const View = app.view("main");
 
-const run = { conversation: num(), first: num() };
+const run = { conversation: num(), first: num(), worker: opt(str({ max: 36 })) };
 const ToolEvent = union([
 	obj({ kind: lit("before"), ...run, at: Location, task: num(), file: str({ max: 4096 }), title: str({ max: 180 }) }),
 	obj({ kind: lit("after"), ...run, at: Location, task: num(), blocked: bool() }),
-	obj({ kind: lit("end"), ...run, at: Location, last: num() }),
+	obj({ kind: lit("end"), ...run, at: Location, last: num(), interrupted: opt(bool()) }),
 ]);
 export type ToolEvent = Static<typeof ToolEvent>;
 

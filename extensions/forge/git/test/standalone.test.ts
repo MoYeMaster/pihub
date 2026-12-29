@@ -81,15 +81,19 @@ it("records native writes from a session worker after an answer or a stop, witho
 	const builtIn = (name: string) => fileURLToPath(new URL(`../../../../apps/roam/plugins/${name}/`, import.meta.url));
 	harness = await testHarness(server, { plugins: [plugin, builtIn("tools"), builtIn("environments"), builtIn("subagents")], location, settings: "agent thing" }, context);
 	const metadata = join(location.folder, ".git", "forge-ui-dialogues.json");
-	const saved = () => {
+	const saved = (title: string) => {
 		const changes = watch(join(location.folder, ".git"), { signal: AbortSignal.timeout(15_000) });
 		const waiting = (async () => {
-			for await (const change of changes) if (change.filename === "forge-ui-dialogues.json") return;
+			for await (const change of changes) {
+				if (change.filename !== "forge-ui-dialogues.json") continue;
+				const state = JSON.parse(await readFile(metadata, "utf8")) as { records: Record<string, { title: string; active?: true }> };
+				if (Object.values(state.records).some((record) => record.title === title && !record.active)) return;
+			}
 		})();
 		void waiting.catch(() => {});
 		return waiting;
 	};
-	const firstSave = saved();
+	const firstSave = saved("Track a native write");
 	harness.respond([
 		fauxAssistantMessage([fauxToolCall("write", { path: "native.txt", content: "native write\n" })], { stopReason: "toolUse" }),
 		fauxAssistantMessage([fauxText("done")]),
@@ -116,7 +120,7 @@ it("records native writes from a session worker after an answer or a stop, witho
 	};
 	assert.deepEqual(await summaries(), [["Track a native write", 1]]);
 
-	const secondSave = saved();
+	const secondSave = saved("Track an interrupted run");
 	const answering = Promise.withResolvers<void>();
 	harness.respond([
 		fauxAssistantMessage([fauxToolCall("write", { path: "stopped.txt", content: "before stop\n" })], { stopReason: "toolUse" }),
@@ -140,11 +144,11 @@ it("records native writes from a session worker after an answer or a stop, witho
 	const visible = await client.root(async (ctx) => {
 		const git = await ctx.get(ProjectGit, { workspace: harness!.workspace, ...location });
 		const list = JSON.parse(await git.query({ op: "dialogue-list", path: "", text: "", version: "" }, ctx)) as {
-			results: { title: string; additions: number }[];
+			results: { title: string; additions: number; status?: string }[];
 		};
-		return list.results.map(({ title, additions }) => [title, additions]);
+		return list.results.map(({ title, additions, status }) => [title, additions, status]);
 	}, context);
-	assert.deepEqual(visible, expected);
+	assert.deepEqual(visible, [["Track a native write", 1, undefined], ["Track an interrupted run", 1, "interrupted"]]);
 	assert.deepEqual(harness.errors, []);
 	assert.deepEqual(server.errors, []);
 

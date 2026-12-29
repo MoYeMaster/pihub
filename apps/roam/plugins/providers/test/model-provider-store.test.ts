@@ -21,6 +21,7 @@ import { flowOf } from "@earendil-works/pi-roam/v1/auth";
 import { FileVaultKind } from "@earendil-works/pi-roam/v1/secrets";
 import { OneThing, openNodeSqliteDatabase, ThingRecords } from "@earendil-works/pi-roam/v1/server";
 import { CredentialSignIns } from "@earendil-works/pi-roam/v1/server/auth";
+import { StoredProviderAuthorization } from "@earendil-works/pi-roam/v1/server/providers";
 import { MAX_SECRET_VALUE_BYTES, Secrets, withSecret } from "@earendil-works/pi-roam/v1/server/secrets";
 import { ids } from "@earendil-works/pi-roam/v1/testing";
 import { fauxProvider } from "@earendil-works/pi-roam/v1/worker";
@@ -212,15 +213,17 @@ async function replaceThroughThing(person: Person, workspace: WorkspaceId, thing
 }
 
 describe("refreshing", () => {
-	it("refreshes an expired credential once for two requests at once; both get the rotated one, which is stored", async () => {
+	it("shares a single expired credential refresh between native requests and a provider service", async () => {
 		await store.create(await holdSignIn(thing, EXPIRED), context);
+		const service = await s.host.get(StoredProviderAuthorization, {}, context);
 		const before = tokenOf(thing);
 		const [one, two] = await Promise.all([
 			store.authorize({ provider: thing }, context),
-			store.authorize({ provider: thing }, context),
+			service.resolve({ provider: thing, providerType: TEST_OAUTH }, context),
 		]);
 		assert.equal(test.state.refreshes, 1);
-		assert.deepEqual([one.auth.apiKey, two.auth.apiKey], ["access-1", "access-1"]);
+		assert.equal(one.auth.apiKey, "access-1");
+		assert.deepEqual(two, { method: "oauth", key: "access-1" });
 		assert.deepEqual((await rowOf(thing))?.models, ["large"]);
 		assert.equal(tokenOf(thing), before, "refresh selected a different secret");
 		// The stored one: a later request needs no refresh.
@@ -426,7 +429,8 @@ describe("refreshing", () => {
 		mock.method(console, "error", (...args: unknown[]) => logged.push(args.map(String).join(" ")));
 		await store.create(await holdSignIn(thing, EXPIRED), context);
 		test.state.fail = true;
-		await assert.rejects(store.authorize({ provider: thing }, context), signInAgain);
+		const service = await s.host.get(StoredProviderAuthorization, {}, context);
+		await assert.rejects(service.resolve({ provider: thing, providerType: TEST_OAUTH }, context), signInAgain);
 		assert.equal((await rowOf(thing))?.status, "signInAgain");
 		await assert.rejects(store.authorize({ provider: thing }, context), signInAgain);
 		assert.equal(test.state.refreshes, 1);
