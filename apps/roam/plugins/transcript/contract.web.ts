@@ -40,6 +40,7 @@ import {
 import type { Found, MentionChip } from "@earendil-works/pi-roam/v1/web/mentions";
 import {
 	type ComponentType,
+	createContext,
 	createElement,
 	type ReactNode,
 	type Ref,
@@ -1242,3 +1243,19 @@ export const ComposerParts = transcriptPlugin.registry<
 export function composerPart(self: FacetSelf, part: ComposerPart): void {
 	collect(self, ComposerParts, [part]);
 }
+
+/** Scoped to one dock, so embedded transcripts never borrow another session's decorations. */
+export const TranscriptPresentation = createContext<{
+	readonly Answer: ComponentType<{ id: EntryRecord["id"] }>;
+	readonly Timeline: ComponentType<{ scroller: HTMLElement | null; conversation: ConversationKey }>;
+	readonly Steps: ComponentType<{ spot: StepsSpot }>;
+} | null>(null);
+
+/** Row decorations are rendered by React alongside each row, including after a list remount. */
+export type ConversationRows = {
+	readonly conversation: ConversationKey;
+	readonly rows: readonly { key: string; anchor: string; answer: number | undefined }[];
+	readonly children: ReactNode;
+};
+export const DecorateConversation = createContext<((props: ConversationRows) => ReactNode) | null>(null);
+export const RowDecorations = createContext<ReadonlyMap<string, ReactNode>>(new Map());

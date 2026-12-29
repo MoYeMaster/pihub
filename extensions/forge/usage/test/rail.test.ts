@@ -10,10 +10,7 @@ import type { ScanAnswer } from "../types.ts";
 it("opens the owner's report from the coding rail and closes it with Back", { skip: BROWSER_SKIP }, async () => {
 	const page = await openPage(
 		{
-			plugins: [
-				fileURLToPath(new URL("../", import.meta.url)),
-				fileURLToPath(new URL("../../ui/", import.meta.url)),
-			],
+			plugins: [fileURLToPath(new URL("../", import.meta.url))],
 			as: owner,
 			viewport: DESKTOP,
 			leaveOut: ["ssh"],

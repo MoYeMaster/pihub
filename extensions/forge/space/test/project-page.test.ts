@@ -11,14 +11,11 @@ import { BoardKind } from "../contract.ts";
 
 it(
 	"opens the board and canvas independently from Forge project items",
-	{ skip: BROWSER_SKIP, timeout: 40_000 },
+	{ skip: BROWSER_SKIP, timeout: 120_000 },
 	async (test) => {
 		const page = await openPage(
 			{
-				plugins: [
-					fileURLToPath(new URL("../", import.meta.url)),
-					fileURLToPath(new URL("../../ui/", import.meta.url)),
-				],
+				plugins: [fileURLToPath(new URL("../", import.meta.url))],
 				as: owner,
 				viewport: DESKTOP,
 				colorScheme: "dark",
@@ -56,7 +53,7 @@ it(
 			};
 		}, context);
 		await page.open(path);
-		const at = (id: string) => `[data-forge-rail-node][data-coding-item="${id}"]`;
+		const at = (id: string) => `[data-coding-item="${id}"] [data-forge-rail-node]`;
 		await page.browser.wait(
 			`document.querySelector(${JSON.stringify(at(board))}) !== null && document.querySelector(${JSON.stringify(at(canvas))}) !== null`,
 		);

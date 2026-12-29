@@ -162,7 +162,7 @@ export function RowSheetView({ Icon, title, line, onClose, children, note, onRen
 			kind="row"
 			onClose={onClose}
 		>
-			{(close, Title, narrow) => {
+			{(close, Title) => {
 				// The edit ended: a rename-only sheet is done with it.
 				const ended = () => (rename === "only" ? close() : setEditing(undefined));
 				const save = () => {
@@ -208,7 +208,7 @@ export function RowSheetView({ Icon, title, line, onClose, children, note, onRen
 								)}
 								<span className={styles.line}>{line}</span>
 							</div>
-							{narrow ? null : (
+							{
 								<IconButton
 									aria-label={t("close")}
 									data-sheet-close=""
@@ -218,7 +218,7 @@ export function RowSheetView({ Icon, title, line, onClose, children, note, onRen
 								>
 									<CloseIcon />
 								</IconButton>
-							)}
+							}
 						</div>
 						<ErrorLine text={action.error} />
 						<div className={styles.rows}>{children({ close, rename: () => setEditing(title) })}</div>

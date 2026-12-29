@@ -18,7 +18,7 @@ it(
 	async (t) => {
 		const page = await openPage(
 			{
-				plugins: [fileURLToPath(new URL("../../../extensions/forge/ui/", import.meta.url))],
+				plugins: [],
 				as: owner,
 				viewport: DESKTOP,
 				leaveOut: ["ssh"],

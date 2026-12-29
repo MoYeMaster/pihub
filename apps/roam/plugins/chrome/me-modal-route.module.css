@@ -19,16 +19,8 @@
 	display: grid;
 	grid-template-columns: var(--semantic-dimension-size-sidebar) minmax(0, 1fr);
 	gap: 0;
-	inline-size: min(
-		calc(
-			var(--semantic-dimension-size-sidebar) +
-			var(--semantic-dimension-size-max-width-content-medium) +
-			2 *
-			var(--me-pane-inset)
-		),
-		100%
-	);
-	block-size: min(44rem, calc(100dvh - 2 * var(--semantic-dimension-space-padding-medium)));
+	inline-size: var(--ph-dialog-width);
+	block-size: var(--ph-dialog-height);
 	padding: 0;
 	overflow: hidden;
 	border: var(--semantic-dimension-border-width-small) solid var(--semantic-color-border-secondary);

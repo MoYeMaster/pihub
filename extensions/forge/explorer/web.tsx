@@ -1,10 +1,10 @@
+import { ProjectFileWrites } from "@earendil-works/pi-roam/v1/web/coding";
 import { defineFacet, Translations } from "@earendil-works/pi-roam/v1";
 import { AddIcon, componentOf, Components, ErrorLine, plugin, thingPage, type ThingViewProps, useAction } from "@earendil-works/pi-roam/v1/web";
 import { Kind, View } from "./contract.ts";
 import { messages } from "./messages.ts";
 import { Panel } from "./panel.tsx";
 import css from "./panel.module.css";
-const ProjectFileWrites = plugin("forge.explorer").component<Record<never, never>>("project-file-writes-v1");
 export default defineFacet((_host, self) => {
 	thingPage(self, Kind, {
 		title: messages.message("title"),

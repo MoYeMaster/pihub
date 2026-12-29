@@ -21,7 +21,7 @@ import { UsageQuota, UsageStats } from "../../../extensions/forge/usage/contract
 import { ControlPlugins } from "../plugins/control/contract.ts";
 
 const root = fileURLToPath(new URL("../../../extensions/", import.meta.url));
-const standalone = ["explorer", "git", "space", "ui", "usage"].map((plugin) => ({
+const standalone = ["explorer", "git", "space", "usage"].map((plugin) => ({
 	name: `forge.${plugin}`,
 	source: join("forge", plugin),
 }));
@@ -79,13 +79,12 @@ it("installs the Editor source and switches each Pigdev language independently a
 	for (const name of [editor, ...languages]) await state(server, name, "loaded");
 });
 
-it("calls Git and Usage with Forge UI off and keeps Git state through restart and reinstall", async (t) => {
+it("calls Git and Usage with the native workbench and keeps Git state through restart and reinstall", async (t) => {
 	let server = await testServer({}, context);
 	t.after(() => server.close(context));
 	for (const { source } of standalone) await install(server, source);
 	for (const { name } of standalone) await state(server, name, "loaded");
-	await switchPlugin(server, "forge.ui", false);
-	for (const { name } of standalone) await state(server, name, name === "forge.ui" ? "off" : "loaded");
+	for (const { name } of standalone) await state(server, name, "loaded");
 
 	const person = await owner(server, context);
 	const by = { kind: "person", person: person.person } as const;
@@ -121,7 +120,6 @@ it("calls Git and Usage with Forge UI off and keeps Git state through restart an
 	assert.equal(typeof JSON.parse(await quota.check({ kind: "unknown", name: "Unknown" }, context)).error, "string");
 
 	server = await server.restart(context);
-	await state(server, "forge.ui", "off");
 
 	async function assertGitPersists() {
 		const client = await server.client(await owner(server, context), context);

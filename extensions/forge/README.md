@@ -4,9 +4,9 @@ Forge 在 Pi Roam 与 pi-coding-agent 的现有运行时上维护扩展，不另
 
 | 范围 | 插件 |
 | --- | --- |
-| 工作台 | `ui`、`git`、`usage`、`explorer` 按需独立安装。会话由原生 `pi.sessions` 管理。 |
+| 工作台 | `git`、`usage`、`explorer` 按需独立安装。会话由原生 `pi.sessions` 管理。 |
 | 编辑器 | [Forge Editor](editor/README.md) 和五个 Pigdev 语言插件从 `extensions` 安装。语言插件可单独开关，运行时依赖 Editor。 |
-| 可视化项目内容 | `space`，独立安装；启用 `ui` 后接入项目内容树和标签页。见 [Forge Space](space/README.md)。 |
+| 可视化项目内容 | `space`，独立安装；直接接入项目内容树和标签页。见 [Forge Space](space/README.md)。 |
 
 ## 开发与启用
 
@@ -20,7 +20,7 @@ Forge 在 Pi Roam 与 pi-coding-agent 的现有运行时上维护扩展，不另
    node --conditions=source apps/roam/src/bin.ts plugin list @target
    ```
 
-4. 停用与卸载是两回事：在 Plugins 页 Switch off，或用 `plugin off forge.ui` 关闭自定义界面，原生 Roam 界面仍在；`plugin remove <source>` 移除安装源但保留数据。在 Windows，Roam 可能要求重启才能移除运行中的目录链接。移除源不是清理历史或卸载 npm 包。先备份数据，再做存储升级或永久删除。
+4. 停用与卸载是两回事：在 Plugins 页 Switch off，工作台仍在；`plugin remove <source>` 移除安装源但保留数据。在 Windows，Roam 可能要求重启才能移除运行中的目录链接。移除源不是清理历史或卸载 npm 包。先备份数据，再做存储升级或永久删除。
 
 插件从文件夹源安装时由 Roam 原地加载。不要删除这个目录来模拟卸载；发布时应以每个插件的包或源码目录为单位。尚未发布独立 npm 包或签名的 Windows 安装包。
 

@@ -38,6 +38,7 @@ import {
 } from "@earendil-works/pi-roam/v1";
 import type { MachineId } from "@earendil-works/pi-roam/v1/environments";
 import { Files, type FilesReach } from "@earendil-works/pi-roam/v1/files";
+import { isLocalWindowsPage, ProjectFolderDialog } from "@earendil-works/pi-roam/v1/folder-picker";
 import type { Location } from "@earendil-works/pi-roam/v1/harness";
 import { rankLabel } from "@earendil-works/pi-roam/v1/mentions";
 import {
@@ -347,6 +348,9 @@ function Folders({
 		filesHold.kind === "failed" ? filesHold.error : filesHold.kind === "unavailable" ? filesHold.why : undefined;
 	const action = useAction(filesHold.kind === "ready" ? filesHold.held : undefined);
 	const at = machine.machine;
+	const picker = useHeld(ProjectFolderDialog, at === device && isLocalWindowsPage() ? {} : undefined, [] as const);
+	const dialog = picker.kind === "ready" ? picker.held : undefined;
+	const folderAction = useAction(dialog);
 	const [widened, setWidened] = useState(false);
 	const scope = widened ? undefined : baseOf(at, value, listed, home);
 	useCommandMenuChip(scope === undefined ? undefined : { label: lastName(scope), onRemove: () => setWidened(true) });
@@ -492,9 +496,23 @@ function Folders({
 				/>
 			))}
 			{ask.kind === "empty" && browsed !== undefined ? (
-				<CommandItem icon={FolderOpenIcon} onContinue={goInto(browsed)} title={t("browse")} />
+				<CommandItem
+					icon={FolderOpenIcon}
+					onContinue={
+						dialog
+							? async () => {
+									const result = await folderAction.run((ctx) =>
+										dialog.plain.choose({ start: browsed, general: true }, ctx),
+									);
+									if (result.kind === "done" && result.value.folder) goInto(result.value.folder)();
+								}
+							: goInto(browsed)
+					}
+					title={t("browse")}
+				/>
 			) : null}
 			{/* The recent folders that can't be read say so, never shown as none. */}
+			<ErrorLine text={folderAction.error} />
 			{recentHold.kind === "failed" ? <ErrorLine text={recentHold.error} /> : null}
 			<ErrorLine text={found?.kind === "failed" ? found.error : undefined} />
 		</CommandGroup>

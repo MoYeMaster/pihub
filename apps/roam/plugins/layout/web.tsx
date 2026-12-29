@@ -14,7 +14,10 @@ import { PaneTabMenuImpl } from "./tab-menu.tsx";
 
 export default defineFacet((_host, self) => {
 	self.contribute(Components, [
-		componentOf(PaneLayout, PaneLayoutImpl),
+		componentOf(PaneLayout, (props) => {
+			const View = props.presentation ?? PaneLayoutImpl;
+			return <View {...props} />;
+		}),
 		componentOf(PaneTabBar, PaneTabBarImpl),
 		componentOf(PaneTab, PaneTabImpl),
 		componentOf(PaneTabMenu, PaneTabMenuImpl),

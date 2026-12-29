@@ -19,7 +19,9 @@ import {
 	memo,
 	type ReactElement,
 	useCallback,
+	useContext,
 	useEffect,
+	useState as useInlineState,
 	useLayoutEffect,
 	useMemo,
 	useRef,
@@ -29,7 +31,15 @@ import {
 import { CallIcon, CallWords, Extra, NoteIcon, NoteWords, ThoughtIcon, ThoughtWords } from "../call-words.tsx";
 import { activityWords, callFailed, callStatus, cardCallOf } from "../cards.ts";
 import { answerOf, entryTime, thoughtWords } from "../content.ts";
-import { type CallStatus, type CardCall, type ToolCard, type ToolCardEntry, ToolCards } from "../contract.web.ts";
+import {
+	type CallStatus,
+	type CardCall,
+	type StepsSpot,
+	type ToolCard,
+	type ToolCardEntry,
+	ToolCards,
+	TranscriptPresentation,
+} from "../contract.web.ts";
 import type { LiveStore } from "../live-store.ts";
 import { messages } from "../messages.ts";
 import { type CallRef, type RunState, type Step, stepId } from "../rows.ts";
@@ -67,7 +77,10 @@ export function ActivityRow(props: ActivityRowProps) {
 	const text = useMessageText();
 	const cards = useRegistry(ToolCards);
 	const { model, session, conversation, shown, reveals, waiting } = useTranscript();
-	const openSteps = useOpenSteps();
+	const presentation = useContext(TranscriptPresentation);
+	const [spot, show] = useInlineState<StepsSpot>();
+	const nativeOpen = useOpenSteps();
+	const openSteps = presentation ? (next: StepsSpot) => show(spot ? undefined : next) : nativeOpen;
 	const { steps, state, answeredAt } = props;
 	const going = state === "going";
 	const calls = useMemo(() => steps.flatMap((step) => (step.kind === "call" ? [step.call] : [])), [steps]);
@@ -144,46 +157,58 @@ export function ActivityRow(props: ActivityRowProps) {
 						...(value === undefined || value === newest || value === "done" ? {} : { step: value }),
 					});
 	return (
-		<Ticker.Root ref={root} active={going} live={watched}>
-			<Ticker.Line
-				className={styles.line}
-				data-transcript-activity=""
-				render={
-					press === undefined
-						? undefined
-						: (line, { value }) => (
-								<button {...line} type="button" aria-expanded={open} onClick={() => press(value)} />
-							)
-				}
-			>
-				{going ? (
-					<span className={styles.working} data-transcript-working="">
-						<WorkingMarkView working />
-					</span>
-				) : null}
-				<Ticker.Viewport>{items}</Ticker.Viewport>
-				<Ticker.End aria-hidden>
-					<RunTime from={startOf(steps, streaming)} to={going ? undefined : endOf(steps, streaming)} />
-					{press === undefined ? null : <ChevronRightIcon />}
-				</Ticker.End>
-			</Ticker.Line>
-			{thought === undefined ? null : (
-				<Ticker.Detail data-transcript-thought="">
-					{/* Its room only grows while the run goes on: a shorter thought after a longer one moves nothing below. */}
-					<div ref={onlyGrows}>
-						{/* Keyed by the thought: a new one is written in from its first letter. */}
-						<WrittenIn
-							key={thought.id}
-							id={thought.id}
-							reveal={reveals.of(thought.id)}
-							complete={thought.complete}
-						>
-							{thought.kind === "streaming" ? <StreamingThought at={thought.at} /> : thoughtWords(thought.text)}
-						</WrittenIn>
-					</div>
-				</Ticker.Detail>
-			)}
-		</Ticker.Root>
+		<>
+			<Ticker.Root ref={root} active={going} live={watched}>
+				<Ticker.Line
+					className={styles.line}
+					data-transcript-activity=""
+					render={
+						press === undefined
+							? undefined
+							: (line, { value }) => (
+									<button
+										{...line}
+										type="button"
+										aria-expanded={presentation ? !!spot : open}
+										onClick={() => press(value)}
+									/>
+								)
+					}
+				>
+					{going ? (
+						<span className={styles.working} data-transcript-working="">
+							<WorkingMarkView working />
+						</span>
+					) : null}
+					<Ticker.Viewport>{items}</Ticker.Viewport>
+					<Ticker.End aria-hidden>
+						<RunTime from={startOf(steps, streaming)} to={going ? undefined : endOf(steps, streaming)} />
+						{press === undefined ? null : <ChevronRightIcon />}
+					</Ticker.End>
+				</Ticker.Line>
+				{thought === undefined ? null : (
+					<Ticker.Detail data-transcript-thought="">
+						{/* Its room only grows while the run goes on: a shorter thought after a longer one moves nothing below. */}
+						<div ref={onlyGrows}>
+							{/* Keyed by the thought: a new one is written in from its first letter. */}
+							<WrittenIn
+								key={thought.id}
+								id={thought.id}
+								reveal={reveals.of(thought.id)}
+								complete={thought.complete}
+							>
+								{thought.kind === "streaming" ? (
+									<StreamingThought at={thought.at} />
+								) : (
+									thoughtWords(thought.text)
+								)}
+							</WrittenIn>
+						</div>
+					</Ticker.Detail>
+				)}
+			</Ticker.Root>
+			{presentation && spot && <presentation.Steps spot={spot} />}
+		</>
 	);
 }
 

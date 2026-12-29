@@ -4,5 +4,5 @@
 	"version": "0.1.0",
 	"title": "Forge Space",
 	"description": "Project task boards and resource canvases for PigHub",
-	"requires": ["pi.sessions", "pi.environments", "pi.files", "pi.canvas", "pi.harness"]
+	"requires": ["pi.coding", "pi.sessions", "pi.environments", "pi.files", "pi.canvas", "pi.harness"]
 }

@@ -1,3 +1,4 @@
+import { NewTabKinds } from "@earendil-works/pi-roam/v1/web/coding";
 import { defineFacet, Translations } from "@earendil-works/pi-roam/v1";
 import { command, thingPage } from "@earendil-works/pi-roam/v1/web";
 import { BoardViewScreen } from "./board-view.tsx";
@@ -10,6 +11,7 @@ import { messages } from "./messages.ts";
 
 export default defineFacet((_host, self) => {
 	command(self, DeleteSelection);
+ self.contribute(NewTabKinds,[{kind:BoardKind.name,quick:true},{kind:Canvas.name,quick:true}]);
 	thingPage(self, Canvas, {
 		title: messages.message("canvasTitle"),
 		icon: ResourceGraphIcon,

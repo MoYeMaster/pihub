@@ -265,3 +265,5 @@ export const SessionStripView = codingWeb.component<{ readonly tabs: SessionTabs
  * alone, Share's person-add glyph; its press opens Share.
  */
 export const SessionHere = codingWeb.component<{ readonly session: SessionId }>("session-here");
+
+export * from "./workbench/contract.web.ts";

@@ -203,3 +203,6 @@ export function useChrome(visible: boolean): void {
 	}, [choose, visible]);
 	useLayoutEffect(() => () => choose?.(undefined), [choose]);
 }
+
+/** Optional app presentation inside the replaceable native view. */
+export const AppTitleBarView = chromeWeb.component<TitleBarViewProps>("app-chrome");

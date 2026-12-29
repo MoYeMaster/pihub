@@ -1,0 +1,108 @@
+/* PigHub UI roles. Brand colors continue to follow the selected Elanor theme. */
+:root {
+	--ph-sans: "Inter", "Segoe UI", "PingFang SC", "Microsoft YaHei UI", "Noto Sans CJK SC", system-ui, sans-serif;
+	--ph-mono: "SFMono-Regular", Consolas, "Liberation Mono", monospace;
+	--ph-label: 0.8125rem;
+	--ph-body: 0.875rem;
+	--ph-caption: 0.75rem;
+	--ph-heading: 1rem;
+	--ph-leading: 1.5;
+	--ph-weight: 400;
+	--ph-medium: 500;
+	--ph-strong: 600;
+	--ph-space: 0.25rem;
+	--ph-inset: calc(3 * var(--ph-space));
+	--ph-control: 2rem;
+	--ph-radius: var(--semantic-dimension-radius-medium);
+	--ph-surface: var(--semantic-color-background-surface);
+	--ph-panel: var(--semantic-color-background-canvas);
+	--ph-edge: var(--semantic-color-border-secondary);
+	--ph-popup-shadow: var(--semantic-shadow-popup);
+	--ph-dialog-width: min(52rem, 100%, calc(100vw - 2 * var(--ph-inset)));
+	--ph-dialog-height: min(44rem, 85dvh);
+	--semantic-font-family-ui: var(--ph-sans);
+	--semantic-font-family-prose: var(--ph-sans);
+	--semantic-font-family-mono: var(--ph-mono);
+	--semantic-typography-ui-primary: var(--ph-weight) var(--ph-body) / var(--ph-leading) var(--ph-sans);
+	--semantic-typography-ui-secondary: var(--ph-weight) var(--ph-label) / var(--ph-leading) var(--ph-sans);
+}
+
+body {
+	font: var(--semantic-typography-ui-primary);
+	font-variant-numeric: tabular-nums;
+}
+:where(button, input, textarea, select) {
+	font-family: inherit;
+	font-variant-numeric: inherit;
+}
+:where(code, pre, kbd, samp) {
+	font-family: var(--ph-mono);
+}
+:where(
+		[role="menu"],
+		[role="listbox"],
+		[role="dialog"],
+		[data-command-menu],
+		[data-sheet-frame],
+		[role="tooltip"],
+		.forge-ui-context-card,
+		.forge-ui-popup,
+		.forge-ui-shortcut-card
+	) {
+	font: var(--semantic-typography-ui-secondary);
+	border-radius: var(--ph-radius);
+	background-color: var(--ph-surface);
+	box-shadow: var(--ph-popup-shadow);
+	max-inline-size: 100vw;
+}
+:where([role="menuitem"], [role="menuitemcheckbox"], [role="menuitemradio"], [role="option"]) {
+	min-block-size: var(--ph-control);
+	padding-inline: var(--ph-inset);
+	border-radius: var(--ph-radius);
+}
+:where([role="dialog"], [data-sheet-frame], [data-forge-settings-page]) :where(h1, h2, h3) {
+	font: var(--ph-strong) var(--ph-heading) / 1.35 var(--ph-sans);
+}
+:where(
+		[role="status"],
+		[role="alert"],
+		[data-coding-empty],
+		[data-coding-inbox-empty],
+		[data-secrets-empty],
+		[data-command-empty],
+		[data-terminals-empty],
+		.pi-roam-signed-out,
+		.pi-roam-too-old,
+		.pi-roam-no-root
+	) {
+	font: var(--semantic-typography-ui-secondary);
+	overflow-wrap: anywhere;
+}
+:where([role="tooltip"], time, small) {
+	font-size: var(--ph-caption);
+	line-height: var(--ph-leading);
+}
+:where([data-me="modal"], .forge-ui-shortcut-card, [data-sheet-frame], [data-things-row-sheet]) {
+	border: 1px solid var(--ph-edge);
+	border-radius: var(--ph-radius);
+}
+@media (max-width: 48rem), (pointer: coarse) {
+	:root {
+		--ph-control: 2.75rem;
+		--ph-label: 0.875rem;
+		--ph-inset: 1rem;
+	}
+	:where(input, textarea, select) {
+		font-size: 1rem;
+	}
+	:where([role="dialog"], [data-sheet-frame]) {
+		max-block-size: 100dvh;
+		overscroll-behavior: contain;
+	}
+}
+@media (forced-colors: active) {
+	:root {
+		--ph-popup-shadow: none;
+		--ph-edge: CanvasText;
+	}
+}

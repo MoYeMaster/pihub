@@ -1,3 +1,4 @@
+import { PaneTool } from "@earendil-works/pi-roam/v1/web/layout";
 // New at the top of the Terminals pane's list: + opens a terminal where the session works, when the person may use its
 // machine there; when they may use another machine, its menu offers every place a terminal may open. A person who may
 // only watch gets neither.
@@ -19,14 +20,16 @@ export function NewButton({ controls }: { readonly controls: PaneControls }) {
 	return (
 		<span className={styles.split}>
 			{controls.where.kind !== "loading" && !opensHere(controls) ? null : (
-				<PaneButton
-					data={{ "data-terminals-new": "" }}
-					disabled={controls.where.kind === "loading" || controls.pending}
-					label={here === undefined ? t("newTerminal") : t("newTerminalAt", here.text)}
-					onClick={() => openHere(controls)}
-				>
-					<AddIcon />
-				</PaneButton>
+				<PaneTool>
+					<PaneButton
+						data={{ "data-terminals-new": "" }}
+						disabled={controls.where.kind === "loading" || controls.pending}
+						label={here === undefined ? t("newTerminal") : t("newTerminalAt", here.text)}
+						onClick={() => openHere(controls)}
+					>
+						<AddIcon />
+					</PaneButton>
+				</PaneTool>
 			)}
 			{others === undefined || others.length === 0 ? null : (
 				<Menu.Root popup={popup}>

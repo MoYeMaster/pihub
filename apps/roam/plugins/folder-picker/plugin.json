@@ -1,0 +1,6 @@
+{
+	"name": "pi.folder-picker",
+	"title": "Local folder picker",
+	"description": "Native folder selection on Windows.",
+	"requires": ["pi.files"]
+}

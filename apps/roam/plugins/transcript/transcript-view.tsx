@@ -21,7 +21,9 @@ import {
 import { usePreference } from "@earendil-works/pi-roam/v1/web/preferences";
 import {
 	Fragment,
+	type ReactNode,
 	useCallback,
+	useContext,
 	useEffect,
 	useEffectEvent,
 	useLayoutEffect,
@@ -37,10 +39,12 @@ import column from "./column.module.css";
 import { InColumn } from "./column.tsx";
 import { sharedRows } from "./committed-rows.ts";
 import {
+	DecorateConversation,
 	type Quote,
 	RunHead,
 	type ToolCardEntry,
 	ToolCards,
+	TranscriptPresentation,
 	type TranscriptProps,
 	useSessionSide,
 } from "./contract.web.ts";
@@ -361,6 +365,9 @@ function Conversation(
 ) {
 	const { t } = useMessages(messages);
 	const { model, parts, session, conversation, withdraw } = props;
+	const presentation = useContext(TranscriptPresentation);
+	const decorate = useContext(DecorateConversation);
+	const [viewport, setViewport] = useState<HTMLElement | null>(null);
 	const { request, pending } = props;
 	const revealEntry = pending ? undefined : request?.entry;
 	// The outgoing frame can remain drawn after the exact route has left it. Placing or dropping an address
@@ -480,6 +487,18 @@ function Conversation(
 		],
 	);
 	const senders = useSenders(session);
+	const withDecorations = (children: ReactNode) =>
+		decorate
+			? decorate({
+					children,
+					conversation,
+					rows: rows.map((row) => ({
+						key: row.key,
+						anchor: scrollAnchor(row),
+						answer: row.kind === "answer" && row.final ? row.entry.id : undefined,
+					})),
+				})
+			: children;
 	const mentions = useKnownMentions(session, conversation, items);
 	// One per shown conversation: `Conversation` is keyed by it.
 	const [paths] = useState(() => new PathMentions());
@@ -517,23 +536,27 @@ function Conversation(
 									onCopy={copyWithMentions}
 								>
 									{pending ? <Text role="status">{t("findingMessage")}</Text> : null}
-									<PlainList
-										rows={rows}
-										renderRow={renderRow}
-										anchorOf={scrollAnchor}
-										anchorAliasOf={scrollAnchorAlias}
-										restoreAnchor={restoreAnchor}
-										reveal={reveal}
-										deferEarlier={deferEarlier}
-										earlier={committed[0]?.kind === "edge" && committed[0].more}
-										growing={busy}
-										onEarlier={onEarlier}
-										toEndLabel={t("toEnd")}
-										scrollerRef={(element) => {
-											scroller.current = element;
-											shown.root(element);
-										}}
-									/>
+									{withDecorations(
+										<PlainList
+											rows={rows}
+											renderRow={renderRow}
+											anchorOf={scrollAnchor}
+											anchorAliasOf={scrollAnchorAlias}
+											restoreAnchor={restoreAnchor}
+											reveal={reveal}
+											deferEarlier={deferEarlier}
+											earlier={committed[0]?.kind === "edge" && committed[0].more}
+											growing={busy}
+											onEarlier={onEarlier}
+											toEndLabel={t("toEnd")}
+											scrollerRef={(element) => {
+												scroller.current = element;
+												if (presentation) setViewport(element);
+												shown.root(element);
+											}}
+										/>,
+									)}
+									{presentation && <presentation.Timeline scroller={viewport} conversation={conversation} />}
 								</section>
 							</StepsSheet>
 						</ChipsProvider>

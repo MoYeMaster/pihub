@@ -1,0 +1,17 @@
+.browser {
+	/* Coding's rows inherit these from its rail wrapper, which Forge replaces. */
+	--rail-step: calc(var(--semantic-dimension-size-icon) + var(--semantic-dimension-space-control-gap-large));
+	--rail-group-gap: calc(var(--semantic-dimension-space-gap-small) + var(--semantic-dimension-space-gap-x-small));
+	display: flex;
+	flex-direction: column;
+	gap: var(--semantic-dimension-space-gap-small);
+	padding-inline: var(--rail-inset, 0px);
+}
+
+.browser :is(ul, [data-coding-level]) {
+	gap: 0;
+}
+
+.section:empty {
+	display: none;
+}

@@ -59,6 +59,9 @@ export const RailDisplay = createContext<RailFootProps["frame"] | typeof hidden>
  * Whether the main area shows without the rail beside it (a phone, its drawer open or not; a collapsed sidebar): its
  * screens then name what they show in the title bar.
  */
+export const SidebarControl = createContext<{ collapsed: boolean; setCollapsed: (collapsed: boolean) => void } | null>(
+	null,
+);
 export const RailHidden = createContext(false);
 
 /** The frame: the rail and the main area by the viewport. */
@@ -236,7 +239,9 @@ function DesktopSidebar({
 					    scroll position for its return. */}
 				<div className={styles.railContent}>
 					<Sidebar.Content data-coding-rail-scroll="">
-						<RailDisplay.Provider value={collapsed ? hidden : expandedSidebar}>{rail}</RailDisplay.Provider>
+						<SidebarControl value={{ collapsed, setCollapsed }}>
+							<RailDisplay.Provider value={collapsed ? hidden : expandedSidebar}>{rail}</RailDisplay.Provider>
+						</SidebarControl>
 					</Sidebar.Content>
 				</div>
 				<Sidebar.Footer>{foot({ kind: "sidebar", collapsed })}</Sidebar.Footer>

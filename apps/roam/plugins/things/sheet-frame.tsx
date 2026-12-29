@@ -37,6 +37,7 @@ export const SettingsDrawerHeading = createContext(false);
 /** Settings details use the short drawer and a single heading above their controls. */
 export function SettingsDetailFrame({ heading, title, onClose, children }: ComponentProps<typeof SettingsDetailSheet>) {
 	const scope = useOverlayCommandScope();
+	const text = useMessageText();
 	return (
 		<BottomDrawer
 			onOpenChange={(open) => {
@@ -45,6 +46,13 @@ export function SettingsDetailFrame({ heading, title, onClose, children }: Compo
 			data-sheet-frame="drawer"
 			ref={scope.ref}
 		>
+			<Drawer.Close
+				render={
+					<IconButton data-sheet-close="" hierarchy="tertiary" aria-label={text(messages.message("close"))} />
+				}
+			>
+				<CloseIcon />
+			</Drawer.Close>
 			{heading === "content" ? (
 				<Drawer.Title className={styles.accessibleTitle}>{title}</Drawer.Title>
 			) : (
@@ -149,7 +157,12 @@ export function FramedSheet({
 	if (narrow && bottomDrawer)
 		return (
 			<BottomDrawer onOpenChange={dismissed} data-sheet-frame="drawer" ref={scope.ref}>
-				{content(Drawer.Title)}
+				{content(
+					Drawer.Title,
+					<Drawer.Close render={<IconButton data-sheet-close="" hierarchy="tertiary" aria-label={close} />}>
+						<CloseIcon />
+					</Drawer.Close>,
+				)}
 			</BottomDrawer>
 		);
 	if (narrow)

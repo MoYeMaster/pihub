@@ -33,9 +33,20 @@
 
 import { IconButton } from "@earendil-works/elanor-react";
 import { ArrowDownwardIcon } from "@earendil-works/pi-roam/v1/web";
-import { memo, type ReactNode, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import {
+	memo,
+	type ReactNode,
+	useCallback,
+	useContext,
+	useEffect,
+	useLayoutEffect,
+	useMemo,
+	useRef,
+	useState,
+} from "react";
 import { flushSync } from "react-dom";
 import column from "../column.module.css";
+import { RowDecorations } from "../contract.web.ts";
 import { endTop, fromEnd, reversed, startTop } from "./edges.ts";
 import { listenToReader, ScrollGesture, SETTLE_MS } from "./gesture.ts";
 import { type Glide, glideToEnd, tokenMs } from "./glide.ts";
@@ -895,6 +906,7 @@ const ListRow = memo(
 					<span aria-hidden="true" className={styles.anchorAlias} data-scroll-anchor={alias} />
 				)}
 				{props.renderRow(row, visit)}
+				{useContext(RowDecorations).get(row.key)}
 			</div>
 		);
 	},

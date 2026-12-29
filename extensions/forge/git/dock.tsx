@@ -1,9 +1,10 @@
+import { type ConversationRows, RowDecorations } from "@earendil-works/pi-roam/v1/web/transcript";
 import { Tooltip } from "@earendil-works/elanor-react";
 import { type SessionId, pathBelow, withAbortSignal } from "@earendil-works/pi-roam/v1";
 import { type ConversationKey, INPUT_ENTRY, saidParts } from "@earendil-works/pi-roam/v1/harness";
 import { AgentConversation, ChatEntry } from "@earendil-works/pi-roam/v1/sessions";
 import type { MachineId } from "@earendil-works/pi-roam/v1/environments";
-import { type ConversationView, type EntryRecord, type LiveState, CheckIcon, ErrorLine, KeyboardArrowDownIcon, Menu, RefreshIcon, createPortal, plugin, useAction, useEvents, useHeld, usePageSlot, useWorkspace } from "@earendil-works/pi-roam/v1/web";
+import { type ConversationView, type EntryRecord, type LiveState, CheckIcon, ErrorLine, KeyboardArrowDownIcon, Menu, RefreshIcon, plugin, useAction, useEvents, useHeld, usePageSlot, useWorkspace } from "@earendil-works/pi-roam/v1/web";
 import { useMainConversation } from "@earendil-works/pi-roam/v1/web/sessions";
 import { useNearestDefaults } from "@earendil-works/pi-roam/v1/web/sessions";
 import { type ReactElement, useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -298,55 +299,6 @@ function FormattedPatch({ output, actions }: { output: string; actions?: PatchRe
 type DialogueFile = { path: string; name: string; status: string; additions: number | null; deletions: number | null };
 type DialogueSummary = { key: string; status?: AttributionStatus; title?: string; last?: EntryRecord["id"]; files: DialogueFile[]; additions: number; deletions: number; reverts?: DialogueReverts };
 
-type ChangeTarget = { readonly id: EntryRecord["id"]; readonly element: HTMLElement };
-type ChangeRow = { readonly key: string; readonly anchor: string | undefined; readonly element: HTMLElement };
-type ChangeTargets = {
-	readonly entries: readonly ChangeTarget[];
-	readonly rows: readonly ChangeRow[];
-};
-const NO_TARGETS: ChangeTargets = { entries: [], rows: [] };
-
-function useChangeTargets(root: HTMLElement, conversation: ConversationKey) {
-	const [targets, setTargets] = useState<ChangeTargets>(NO_TARGETS);
-	useEffect(() => {
-		const collect = () => {
-			const found = new Map<EntryRecord["id"], { element: HTMLElement; rank: number }>();
-			const rows: ChangeRow[] = [];
-			const add = (id: EntryRecord["id"], element: HTMLElement, rank: number) => {
-				if (!Number.isSafeInteger(id) || id < 1) return;
-				const previous = found.get(id);
-				if (!previous || previous.rank < rank) found.set(id, { element, rank });
-			};
-			for (const row of root.querySelectorAll<HTMLElement>("[data-row-key]")) {
-				if (row.closest<HTMLElement>("[data-transcript]")?.dataset.transcript !== conversation) continue;
-				const anchor = row.dataset.scrollAnchor;
-				const key = row.dataset.rowKey ?? "";
-				rows.push({ key, anchor, element: row });
-				const answer = row.querySelector<HTMLElement>('[data-transcript-answer="final"]');
-				if (answer && anchor?.startsWith("entry:"))
-					add(Number(anchor.slice("entry:".length)) as EntryRecord["id"], answer, 3);
-				const direct = /^(?:stop|fail|th):(\d+)$/.exec(key);
-				if (direct) add(Number(direct[1]) as EntryRecord["id"], row, key.startsWith("th:") ? 2 : 4);
-			}
-			const entries = [...found].map(([id, { element }]) => ({ id, element }));
-			setTargets((previous) => {
-				const sameEntries = previous.entries.length === entries.length &&
-					previous.entries.every((target, i) => target.id === entries[i]?.id && target.element === entries[i]?.element);
-				const sameRows = previous.rows.length === rows.length &&
-					previous.rows.every((row, i) => row.key === rows[i]?.key && row.anchor === rows[i]?.anchor && row.element === rows[i]?.element);
-				return sameEntries && sameRows ? previous : { entries, rows };
-			});
-		};
-		const observer = new MutationObserver((changes) => {
-			if (touchesRows(changes, "[data-row-key], [data-transcript-answer], [data-transcript]")) collect();
-		});
-		observer.observe(root, { childList: true, subtree: true, attributes: true, attributeFilter: ["data-scroll-anchor", "data-row-key", "data-transcript-answer", "data-transcript"] });
-		collect();
-		return () => observer.disconnect();
-	}, [root, conversation]);
-	return targets;
-}
-
 function promptTextOf(entry: EntryRecord) {
 	if (ChatEntry.is(entry)) return snippet(entry.data.said);
 	if (entry.kind !== INPUT_ENTRY && entry.kind !== "pi.user") return "";
@@ -423,43 +375,9 @@ function ChangesCard({ summary, openTab, onRevertAll, onRevertFile, pending }: {
 	</div>;
 }
 
-function touchesRows(changes: readonly MutationRecord[], selector: string) {
-	return changes.some((change) => change.type === "attributes" ||
-		[...change.addedNodes, ...change.removedNodes].some((node) =>
-			node instanceof Element && (node.matches(selector) || node.querySelector(selector) !== null)));
-}
-
-function useTranscriptConversations(root: HTMLElement) {
-	const [conversations, setConversations] = useState<ConversationKey[]>([]);
-	useEffect(() => {
-		const collect = () => {
-			const next = [...new Set([...root.querySelectorAll<HTMLElement>("[data-transcript]")]
-				.map((element) => element.dataset.transcript as ConversationKey | undefined)
-				.filter((value): value is ConversationKey => !!value))];
-			setConversations((previous) => previous.length === next.length && previous.every((value, i) => value === next[i])
-				? previous : next);
-		};
-		const observer = new MutationObserver((changes) => {
-			if (touchesRows(changes, "[data-transcript]")) collect();
-		});
-		observer.observe(root, { childList: true, subtree: true, attributes: true, attributeFilter: ["data-transcript"] });
-		collect();
-		return () => observer.disconnect();
-	}, [root]);
-	return conversations;
-}
-
-export function ConversationChanges(props: { root: HTMLElement; session: SessionId; workspace?: ProjectScope["workspace"];
-	open: (target: { record: string; file?: string; title?: string }) => void }) {
-	const conversations = useTranscriptConversations(props.root);
-	if (!props.workspace) return null;
-	return <>{conversations.map((conversation) => <TrackedChanges key={conversation} {...props}
-		workspace={props.workspace!} conversation={conversation} />)}</>;
-}
-
-function TrackedChanges({ root, session, workspace, open, conversation }: { root: HTMLElement; session: SessionId;
-	workspace: ProjectScope["workspace"]; conversation: ConversationKey;
-	open: (target: { record: string; file?: string; title?: string }) => void }) {
+export function ConversationChanges({children,rows,session,workspace,open,conversation}:ConversationRows & {
+ session: SessionId; workspace:ProjectScope["workspace"]; open:(target:{record:string;file?:string;title?:string})=>void
+}) {
 	const { location } = useLocation(workspace);
 	const { talk, ready, changed, bump, revision, pending: busy } = useGit(workspace, location);
 	const [trackingRevision, refreshTracking] = useState(0);
@@ -475,7 +393,7 @@ function TrackedChanges({ root, session, workspace, open, conversation }: { root
 			bump();
 		} else window.alert("撤回失败，请检查当前文件内容后再试。");
 	}
-	const targets = useChangeTargets(root, conversation);
+
 	const identity = `${session}:${conversation}`;
 	const hold = useHeld(AgentConversation, { session, conversation }, ["view"] as const);
 	const view = hold.kind === "ready" ? hold.held.data.view as ConversationView | null : undefined;
@@ -505,27 +423,27 @@ function TrackedChanges({ root, session, workspace, open, conversation }: { root
 			document.removeEventListener("visibilitychange", refresh);
 		};
 	}, [ready, revision, identity, talk, trackingRevision, running]);
-	const cards = [];
+	const cards = new Map<string,ReactElement[]>();
 	for (const summary of Object.values(results)) {
 		if (!summary.files.length && !summary.status) continue;
 		const first = Number(summary.key.slice(identity.length + 1));
 		if (!summary.key.startsWith(identity + ":") || !Number.isSafeInteger(first) || first < 1) continue;
 		const { last, key } = summary;
 		if (last !== undefined && last < first) continue;
-		const element = (last === undefined ? undefined : targets.entries.find((target) => target.id === last)?.element)
-			?? dialogueAnchor(targets.rows, anchorEntries, first, last ?? first)?.element;
-		if (element) cards.push({ key, element, id: `dialogue-files:${key}`, summary });
-	}
-	return cards.map(({ key, element, id, summary }) => {
-		const busyCard = busy || reverting === key;
-		return createPortal(<ChangesCard key={key} summary={summary} pending={busyCard}
+		const target = (last === undefined ? undefined : rows.find(row=>row.key==="stop:"+last || row.key==="fail:"+last) ?? rows.find(row=>row.answer===last) ?? rows.find(row=>row.key==="th:"+last))
+ ?? dialogueAnchor(rows,anchorEntries,first,last??first);
+ if(!target) continue;
+ const busyCard = busy || reverting === key;
+ const group = cards.get(target.key) ?? [];
+ group.push(<ChangesCard key={key} summary={summary} pending={busyCard}
 			openTab={(file, title) => open({ record: key, ...(file ? { file } : {}), ...(title ? { title } : {}) })}
 			onRevertAll={() => void revertFromChat("dialogue-revert-all", key, "",
 				"撤回这段对话修改的全部文件？文件会恢复为对话开始前的版本，如果文件之后有修改，撤回会停止。")}
 			onRevertFile={(path) => void revertFromChat("dialogue-revert-file", key, path,
-				`撤回对话对 ${path} 的修改？当前文件会恢复为对话开始前的版本，如果文件之后有修改，撤回会停止。`)} />,
-			element, id);
-	});
+				`撤回对话对 ${path} 的修改？当前文件会恢复为对话开始前的版本，如果文件之后有修改，撤回会停止。`)} />);
+ cards.set(target.key,group);
+ }
+ return <RowDecorations value={cards}>{children}</RowDecorations>;
 }
 
 export function ConversationDiff({ workspace, record, file }: { workspace: ProjectScope["workspace"]; record: string; file?: string }) {

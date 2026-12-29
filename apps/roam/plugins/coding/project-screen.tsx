@@ -1,3 +1,4 @@
+import { useStartDock } from "./workbench/start-dock.tsx";
 // The project kind's own view (`ProjectView`, target §20): the start composer at the project, placed as the start
 // screen places it (`coding.module.css`, `.startPlace`). Drawn alone where no app draws the project, or hosted by the
 // coding app under its header. Its host holds the project; the composer draws only once the project is held.
@@ -9,8 +10,10 @@ import { StartComposer } from "./contract.web.ts";
 
 /** The view of project `workspace`. */
 export function ProjectScreen({ workspace }: WorkspaceViewProps) {
+	const { style, dock } = useStartDock(workspace);
 	return (
-		<div className={`${styles.screen} ${styles.projectScreen}`} data-coding-project={workspace}>
+		<div className={`${styles.screen} ${styles.projectScreen}`} data-coding-project={workspace} style={style}>
+			{dock}
 			<div className={styles.startPlace}>
 				<StartComposer place={workspace} />
 			</div>

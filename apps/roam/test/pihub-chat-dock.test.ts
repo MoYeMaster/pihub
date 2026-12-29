@@ -13,10 +13,7 @@ it(
 	"opens a chat file across the split or in the fullscreen zone, restores zoom and returns from a subagent",
 	{ skip: BROWSER_SKIP },
 	async () => {
-		const world = await codingWorld(DESKTOP, "dark", "owner", [
-			"test/plugins/transcript-answer",
-			"../../extensions/forge/ui",
-		]);
+		const world = await codingWorld(DESKTOP, "dark", "owner", ["test/plugins/transcript-answer"]);
 		try {
 			const { page, deployFix } = world;
 			const { browser, server } = page;

@@ -11,6 +11,7 @@ import {
 	PiSettings,
 	pageHold,
 	ShapesIcon,
+	useComponent,
 	useMe,
 	useWorkspace,
 } from "@earendil-works/pi-roam/v1/web";
@@ -20,6 +21,7 @@ import { AppTilesPart } from "./app-tiles.tsx";
 import { ChromeCommandsHold, chromeCommands } from "./commands.tsx";
 import {
 	AppTiles,
+	AppTitleBarView,
 	HostKeepsSignIn,
 	HostNeedsSeparateBar,
 	HostPhoneRail,
@@ -56,7 +58,10 @@ export default defineFacet((host, self) => {
 	self.contribute(PageRoot, Frame);
 	self.contribute(Components, [
 		componentOf(TitleBarItem, TitleBarItemPart),
-		componentOf(TitleBarView, TitleBarViewImpl),
+		componentOf(TitleBarView, (props) => {
+			const View = useComponent(AppTitleBarView) ?? TitleBarViewImpl;
+			return <View {...props} />;
+		}),
 		componentOf(TitleBarTitle, TitleBarTitlePart),
 		componentOf(AppTiles, AppTilesPart),
 		componentOf(PersonInitial, PersonInitialPart),

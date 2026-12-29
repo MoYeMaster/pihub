@@ -1,0 +1,56 @@
+/* The native Plugins app normally has a full page. Its rows need different tracks in a narrow rail. */
+[data-forge-sidebar-plugins] [data-chrome-plugins-app] {
+	padding: var(--semantic-dimension-space-padding-x-small);
+	container-type: inline-size;
+}
+
+[data-forge-sidebar-plugins]
+	[data-chrome-plugins-app]
+	:is([data-chrome-plugins], [data-chrome-plugin-view])
+	> div:has(> div > h2) {
+	align-items: center;
+	padding-block: var(--semantic-dimension-space-padding-small);
+}
+
+[data-forge-sidebar-plugins]
+	:is([data-chrome-plugins] > h3, [data-chrome-plugins-group] > h3, [data-chrome-plugin-view] > h3) {
+	padding-block-start: var(--semantic-dimension-space-padding-medium);
+}
+
+[data-forge-sidebar-plugins] [data-chrome-plugin-text] > [data-text-context="prose"] {
+	font: var(--semantic-typography-ui-primary);
+}
+
+[data-forge-sidebar-plugins] [data-chrome-plugin-text] :is(h1, h2, h3, h4, h5, h6) {
+	font: var(--semantic-typography-ui-primary);
+	font-weight: var(--semantic-font-weight-ui-selected);
+}
+
+[data-forge-sidebar-plugins] [data-chrome-plugin-text] pre {
+	overflow: auto;
+}
+
+@container (max-width: 23rem) {
+	[data-forge-sidebar-plugins] [data-chrome-plugins-check] {
+		grid-template-columns: var(--semantic-dimension-size-icon) minmax(0, 1fr);
+		padding-block-end: var(--semantic-dimension-space-padding-x-small);
+	}
+	/* Reserve a second line for the actual action rather than clipping the button to the end track. */
+	[data-forge-sidebar-plugins] [data-chrome-plugins-check] > :last-child {
+		grid-column: 2;
+		justify-content: flex-start;
+	}
+	[data-forge-sidebar-plugins] [data-chrome-plugins-list] li > a {
+		grid-template-columns: var(--semantic-dimension-size-icon) minmax(0, 1fr) auto;
+		column-gap: var(--semantic-dimension-space-gap-x-small);
+	}
+	/* Two lines are enough to scan the list; the native detail retains the plugin's description and status. */
+	[data-forge-sidebar-plugins] [data-chrome-plugins-list] li > a > :nth-child(2) > :last-child:not(:first-child) {
+		display: -webkit-box;
+		-webkit-box-orient: vertical;
+		-webkit-line-clamp: 2;
+		overflow: hidden;
+		overflow-wrap: anywhere;
+		font: var(--semantic-typography-ui-tertiary);
+	}
+}

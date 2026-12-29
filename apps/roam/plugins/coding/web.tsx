@@ -30,9 +30,7 @@ import {
 	CodingRailRows,
 	CodingRailSections,
 	CodingScreenTitle,
-	RailFootView,
 	RailRowView,
-	RailView,
 	SessionFrame,
 	SessionHere,
 	SessionStripView,
@@ -43,14 +41,12 @@ import { paneCommands } from "./pane-commands.tsx";
 import { codingPlugin } from "./plugin.ts";
 import { ProjectMake } from "./project-make.tsx";
 import { ProjectScreen } from "./project-screen.tsx";
-import { RailFootViewImpl } from "./rail-foot-view.tsx";
 import { inboxCommand } from "./rail-inbox.tsx";
 import { railKeys } from "./rail-keys.ts";
 import { PinnedSection } from "./rail-pinned.tsx";
 import { RailRowViewImpl } from "./rail-row-view.tsx";
 import { SearchSection } from "./rail-search.tsx";
 import { ArchiveSection, PlacesSection } from "./rail-sections.tsx";
-import { RailViewImpl } from "./rail-view.tsx";
 import { composeActions, composeRows, composeSections } from "./registries.ts";
 import { CodingScreenTitleImpl } from "./screen-title.tsx";
 import { PlacedSessionFrame } from "./session-frame.tsx";
@@ -59,7 +55,10 @@ import { preholdSession, SessionRowMark, SessionTime } from "./session-rows.tsx"
 import { SessionStripViewImpl } from "./session-strip-view.tsx";
 import { StartComposerImpl } from "./start-composer.tsx";
 
+import { installWorkbench, workbenchComponents, workbenchTranslations } from "./workbench/web.tsx";
+
 export default defineFacet((host, self) => {
+	installWorkbench(host, self);
 	host.serve(CodingRailSections, { compose: composeSections });
 	host.serve(CodingRailRows, { compose: composeRows });
 	host.serve(CodingRailActions, { compose: composeActions });
@@ -90,9 +89,8 @@ export default defineFacet((host, self) => {
 		{ kind: SessionWorkspace.name, mark: SessionRowMark, line: SessionTime, prehold: preholdSession },
 	]);
 	self.contribute(Components, [
-		componentOf(RailView, RailViewImpl),
+		...workbenchComponents,
 		componentOf(RailRowView, RailRowViewImpl),
-		componentOf(RailFootView, RailFootViewImpl),
 		componentOf(StartComposer, StartComposerImpl),
 		componentOf(SessionFrame, PlacedSessionFrame),
 		componentOf(TranscriptEntryLink, CodingTranscriptEntryLink),
@@ -120,7 +118,7 @@ export default defineFacet((host, self) => {
 	inboxCommand(self);
 	railKeys(self);
 	pageHold(self, CodingCommandsHold);
-	self.contribute(Translations, messages.translations);
+	self.contribute(Translations, [...messages.translations, ...workbenchTranslations]);
 	switchesPage(self, ProjectToolsKind, {
 		makeRow: CheckRow,
 		title: messages.message("projectToolsTitle"),

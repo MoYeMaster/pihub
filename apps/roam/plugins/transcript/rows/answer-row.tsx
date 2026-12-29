@@ -6,10 +6,10 @@
 import { CopyButton, IconButton, TextReveal, Tooltip } from "@earendil-works/elanor-react";
 import { type EpochMs, epochOf } from "@earendil-works/pi-roam/v1";
 import { type AssistantMessage, ReplyIcon, useMessages, useNarrowViewport } from "@earendil-works/pi-roam/v1/web";
-import { type ReactElement, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { type ReactElement, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { AnswerMarkdown } from "../answer-markdown.tsx";
 import { answerOf } from "../content.ts";
-import { AnswerFoot } from "../contract.web.ts";
+import { AnswerFoot, TranscriptPresentation } from "../contract.web.ts";
 import { type MessageTime, useMessageTime } from "../message-time.ts";
 import { messages } from "../messages.ts";
 import type { Reveal } from "../reveals.ts";
@@ -26,6 +26,7 @@ import styles from "./rows.module.css";
  * in only when it came while the transcript showed (its reveal kept since).
  */
 export function AnswerRow({ row }: { readonly row: AnswerRowOf }) {
+	const presentation = useContext(TranscriptPresentation);
 	const partial = useStreamingAnswer(row);
 	const { shown, quote, reveals } = useTranscript();
 	// SAFETY: a committed answer's entry holds its assistant message; the live answer is the JSON form of one.
@@ -38,6 +39,7 @@ export function AnswerRow({ row }: { readonly row: AnswerRowOf }) {
 	const committed = row.kind === "answer";
 	return (
 		<Answer
+			usage={presentation && committed && row.final ? <presentation.Answer id={row.entry.id} /> : null}
 			id={key}
 			// Only a committed answer reports itself shown: a partial one shares its time, and would mark it read unwritten.
 			tracker={committed ? shown : undefined}
@@ -74,6 +76,7 @@ function answerTime(timestamp: number): EpochMs {
  * one.
  */
 function Answer(props: {
+	readonly usage: ReactElement | null;
 	readonly id: string;
 	readonly tracker?: ShownTracker;
 	readonly text: string;
@@ -124,6 +127,7 @@ function Answer(props: {
 			{props.final && !revealing ? (
 				<Foot id={props.id} arrived={reveal !== undefined} onQuote={props.onQuote} text={props.text} time={time} />
 			) : null}
+			{props.usage}
 		</article>
 	);
 }

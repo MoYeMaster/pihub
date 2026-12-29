@@ -1,3 +1,4 @@
+import { PaneTool } from "@earendil-works/pi-roam/v1/web/layout";
 // The Changes pane, a side entry of a session view (`SessionParts`): the repository a conversation works in (the one its
 // piece names, picked above it; none: the view's own), as a pull request shows it. Its head says the branch and its base, with Refresh, the layout and Send (the reader's
 // drafts to the agent); while there are both uncommitted changes and commits, a switch under it picks what to show:
@@ -664,26 +665,28 @@ function Head({
 							</Tooltip.Root>
 						))}
 					</SegmentedControl.Root>
-					<Tooltip.Root>
-						<Tooltip.Trigger
-							render={
-								<IconButton
-									aria-label={t("refresh")}
-									className={styles.refresh}
-									data-vcs-refresh=""
-									hierarchy="tertiary"
-									onClick={onRefresh}
-								/>
-							}
-						>
-							<RefreshIcon />
-						</Tooltip.Trigger>
-						<Tooltip.Portal>
-							<Tooltip.Positioner>
-								<Tooltip.Popup>{t("refresh")}</Tooltip.Popup>
-							</Tooltip.Positioner>
-						</Tooltip.Portal>
-					</Tooltip.Root>
+					<PaneTool>
+						<Tooltip.Root>
+							<Tooltip.Trigger
+								render={
+									<IconButton
+										aria-label={t("refresh")}
+										className={styles.refresh}
+										data-vcs-refresh=""
+										hierarchy="tertiary"
+										onClick={onRefresh}
+									/>
+								}
+							>
+								<RefreshIcon />
+							</Tooltip.Trigger>
+							<Tooltip.Portal>
+								<Tooltip.Positioner>
+									<Tooltip.Popup>{t("refresh")}</Tooltip.Popup>
+								</Tooltip.Positioner>
+							</Tooltip.Portal>
+						</Tooltip.Root>
+					</PaneTool>
 				</div>
 			</div>
 			{stack.base === null ? <Text className={styles.note}>{t("noBase")}</Text> : null}

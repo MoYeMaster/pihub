@@ -53,6 +53,7 @@ import { SessionTabsProvider, useSessionTabsOf } from "./session-tabs.ts";
 import type { SessionThingRows } from "./session-things.tsx";
 import { codingManage } from "./settings-route.tsx";
 import { useThingPlace } from "./thing-place.ts";
+import { Dock } from "./workbench/dock.tsx";
 
 /**
  * Session `session`'s area of `conversation` (`undefined` until the main one is known: its side entries wait for it)
@@ -179,6 +180,7 @@ export const SessionArea = memo(function SessionArea({
 					<SessionStrip panes={panes} tabs={tabs} />
 				) : (
 					<PaneLayout
+						presentation={Dock}
 						extendIntoTitleBar={extendIntoTitleBar}
 						focused={focused}
 						groupEnd={hasAddChoices(tabs) ? groupEnd : undefined}

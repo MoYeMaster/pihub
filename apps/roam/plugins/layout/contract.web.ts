@@ -11,7 +11,9 @@
 // model the layout gives (`PaneTabBarProps`), so a plugin redraws the tabs of every pane layout and keeps its drags,
 // drops and title-row placement.
 
+import { createPortal } from "@earendil-works/pi-roam/v1/web";
 import type { ComponentType, ReactNode, PointerEvent as ReactPointerEvent, RefCallback } from "react";
+import { createContext, type ReactElement, useContext } from "react";
 import type { PaneDrop } from "./pane-drag.ts";
 import { layoutPlugin } from "./plugin.ts";
 import type { PaneEdge, PaneEdit, PaneGroupId, PaneId, PaneNode } from "./tree.ts";
@@ -107,6 +109,8 @@ export type PaneDropAt = { readonly paneGroup: PaneGroupId; readonly edge: PaneE
  * row (`extendIntoTitleBar`).
  */
 export type PaneLayoutProps = {
+	/** The owning app may supply a default for this layout only. */
+	readonly presentation?: ComponentType<PaneLayoutProps>;
 	readonly panes: readonly Pane[];
 	readonly tree: PaneNode;
 	readonly onChange: (edit: PaneEdit) => void;
@@ -225,3 +229,10 @@ export type PaneTabMenuProps = {
 
 /** The ⋯ for a group's tabs or a phone's whole strip. Lists the open tabs and offers the shown tab's close actions. */
 export const PaneTabMenu = layoutPlugin.component<PaneTabMenuProps>("tab-menu");
+
+/** A pane can put its own command in the active tab toolbar. Other hosts keep it inline. */
+export const PaneToolbarTarget = createContext<HTMLElement | null>(null);
+export function PaneTool({ children }: { children: ReactElement }) {
+	const target = useContext(PaneToolbarTarget);
+	return target ? createPortal(children, target) : children;
+}

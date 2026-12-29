@@ -4,10 +4,10 @@
 import { Ticker } from "@earendil-works/elanor-react";
 import type { MessageData } from "@earendil-works/pi-roam/v1";
 import { ChevronRightIcon, useRegistry } from "@earendil-works/pi-roam/v1/web";
-import { useMemo } from "react";
+import { useContext, useState as useInlineState, useMemo } from "react";
 import { CallIcon, CallWords, Extra, useFailureWord } from "../call-words.tsx";
 import { callFailed, cardCallOf, toolCallOf } from "../cards.ts";
-import { type CardCall, type ToolCard, ToolCards } from "../contract.web.ts";
+import { type CardCall, type StepsSpot, type ToolCard, ToolCards, TranscriptPresentation } from "../contract.web.ts";
 import type { CallRef } from "../rows.ts";
 import { useOpenSteps } from "../steps-sheet.tsx";
 import { useRunShown } from "../steps-shown.ts";
@@ -44,7 +44,10 @@ export function CallLine({
 	readonly step: string;
 }) {
 	const { session, conversation } = useTranscript();
-	const openSteps = useOpenSteps();
+	const presentation = useContext(TranscriptPresentation);
+	const [spot, show] = useInlineState<StepsSpot>();
+	const nativeOpen = useOpenSteps();
+	const openSteps = presentation ? (next: StepsSpot) => show(spot ? undefined : next) : nativeOpen;
 	const running = call.status === "pending" || call.status === "running";
 	const failed = callFailed(call.status);
 	const word = useFailureWord(call.status, failure);
@@ -52,30 +55,40 @@ export function CallLine({
 	const open = useRunShown(session, conversation, step);
 	const press = openSteps === undefined ? undefined : () => openSteps({ conversation, run: step, step });
 	return (
-		<Ticker.Root active={running} live={false}>
-			<Ticker.Line
-				className={styles.line}
-				data-transcript-step-row={call.name}
-				data-status={call.status}
-				render={
-					press === undefined
-						? undefined
-						: (line) => <button {...line} type="button" aria-expanded={open} onClick={press} />
-				}
-			>
-				<Ticker.Viewport>
-					<Ticker.Item value={step} semantic={failed ? "negative" : "neutral"}>
-						<CallIcon card={card} call={call} />
-						<CallWords card={card} call={call} />
-						{word === undefined ? null : <Extra negative>{word}</Extra>}
-					</Ticker.Item>
-				</Ticker.Viewport>
-				{press === undefined ? null : (
-					<Ticker.End aria-hidden>
-						<ChevronRightIcon />
-					</Ticker.End>
-				)}
-			</Ticker.Line>
-		</Ticker.Root>
+		<>
+			<Ticker.Root active={running} live={false}>
+				<Ticker.Line
+					className={styles.line}
+					data-transcript-step-row={call.name}
+					data-status={call.status}
+					render={
+						press === undefined
+							? undefined
+							: (line) => (
+									<button
+										{...line}
+										type="button"
+										aria-expanded={presentation ? !!spot : open}
+										onClick={press}
+									/>
+								)
+					}
+				>
+					<Ticker.Viewport>
+						<Ticker.Item value={step} semantic={failed ? "negative" : "neutral"}>
+							<CallIcon card={card} call={call} />
+							<CallWords card={card} call={call} />
+							{word === undefined ? null : <Extra negative>{word}</Extra>}
+						</Ticker.Item>
+					</Ticker.Viewport>
+					{press === undefined ? null : (
+						<Ticker.End aria-hidden>
+							<ChevronRightIcon />
+						</Ticker.End>
+					)}
+				</Ticker.Line>
+			</Ticker.Root>
+			{presentation && spot && <presentation.Steps spot={spot} />}
+		</>
 	);
 }

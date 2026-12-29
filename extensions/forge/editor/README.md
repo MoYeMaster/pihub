@@ -4,7 +4,7 @@ Forge Editor 用 CodeMirror 6 替代本地项目中可编辑文件的静态文�
 
 ## 安装
 
-在仓库根目录执行 `npm --prefix extensions ci --ignore-scripts --omit=dev`。在 Roam 的 **Plugins → Add plugin** 选择 `D:\pihub\extensions`；也可以用 CLI 安装这个目录。该来源包含 `forge.editor` 和可以独立开关的 Pigdev 语言插件：`pigdev.godotscript`、`pigdev.json`、`pigdev.yaml`、`pigdev.html-css` 和 `pigdev.javascript-typescript`。不要单独添加这些子目录。不需要 `forge.ui`；如果已启用它，Forge 的项目文件标签也会使用编辑器。
+在仓库根目录执行 `npm --prefix extensions ci --ignore-scripts --omit=dev`。在 Roam 的 **Plugins → Add plugin** 选择 `D:\pihub\extensions`；也可以用 CLI 安装这个目录。该来源包含 `forge.editor` 和可以独立开关的 Pigdev 语言插件：`pigdev.godotscript`、`pigdev.json`、`pigdev.yaml`、`pigdev.html-css` 和 `pigdev.javascript-typescript`。不要单独添加这些子目录。宿主项目文件标签直接使用编辑器。
 
 ## 编辑
 

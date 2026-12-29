@@ -1,3 +1,4 @@
+import { useStartDock } from "./workbench/start-dock.tsx";
 // The coding app's start: the main area at the rail's root with no other focus, or when "new session" asked for it.
 // The place is the Where pill already, Pi's Settings the rail foot's ⚙, a place's its row's ⋯.
 
@@ -21,8 +22,10 @@ export function useNewSession(): ReadonlyMap<KindName, (place: WorkspaceId) => v
  * where a session's does.
  */
 export function Start({ place }: { readonly place: WorkspaceId }) {
+	const { style, dock } = useStartDock(place);
 	return (
-		<div className={`${styles.screen} ${styles.startScreen}`} data-coding-start="">
+		<div className={`${styles.screen} ${styles.startScreen}`} data-coding-start="" style={style}>
+			{dock}
 			<div className={`${styles.hosted} ${styles.startPlace}`}>
 				<StartComposer place={place} />
 			</div>

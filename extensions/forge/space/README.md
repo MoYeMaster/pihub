@@ -1,6 +1,6 @@
 # Forge Space
 
-PigHub 的项目工作空间。安装本目录 `extensions/forge/space`（插件 ID `forge.space`）。同时启用 `forge.ui` 后，从项目「新建」菜单创建「项目看板」或「资源画布」；它们是独立的项目条目，可从项目树重新打开，各自占用一个标签。未安装 Forge UI 时仍可通过 Roam 的原生条目入口创建和打开。
+PigHub 的项目工作空间。安装本目录 `extensions/forge/space`（插件 ID `forge.space`）。从项目「新建」菜单创建「项目看板」或「资源画布」；它们是独立的项目条目，可从项目树重新打开，各自占用一个标签。未安装 原生工作台 时仍可通过 Roam 的原生条目入口创建和打开。
 
 ## 项目看板
 
