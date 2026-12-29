@@ -53,6 +53,7 @@ import {
 import { ModelRows } from "./model-rows.ts";
 import { providersPlugin } from "./plugin.ts";
 import { CredentialChange } from "./stored-credential.ts";
+import { StoredProviderKey, StoredProviderRequest } from "./stored-provider-authorization.ts";
 
 /**
  * Where a model provider's requests go, as far as its configuration overrides it: the provider's `baseUrl` and `api`,
@@ -309,6 +310,7 @@ export const ModelProviderStore = providersPlugin.local("model-providers", {
 		 * credential is refreshed here when it expired (one request at a time per provider).
 		 */
 		authorize: method(obj({ provider: ProviderId }), RequestAuth),
+		storedKeyForService: method(StoredProviderRequest, StoredProviderKey),
 		/**
 		 * An own catalog's fetch's auth for model provider `provider` from its configuration now (no model's headers),
 		 * with the key source it used (`keySource`: what `saveCatalog` binds the list to; never a key's text) and where

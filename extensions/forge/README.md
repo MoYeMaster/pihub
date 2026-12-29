@@ -1,16 +1,16 @@
 # Forge 插件
 
-Forge 在 Pi Roam 与 pi-coding-agent 的现有运行时上维护扩展，不另建 Agent、插件加载器、权限系统或数据库。此目录提供独立的 Roam 插件源，**安装时选择单个子目录，不安装本目录**。
+Forge 在 Pi Roam 与 pi-coding-agent 的现有运行时上维护扩展，不另建 Agent、插件加载器、权限系统或数据库。此目录提供独立的 Roam 插件源。安装独立插件时选择其子目录。Editor 与 Pigdev 共用上一级 `extensions` 源。
 
 | 范围 | 插件 |
 | --- | --- |
-| 本轮维护 | `ui`、`git`、`usage`、`sessions`；按需安装，不互相强制启用 |
+| 工作台 | `ui`、`git`、`usage`、`explorer` 按需独立安装。会话由原生 `pi.sessions` 管理。 |
+| 编辑器 | [Forge Editor](editor/README.md) 和五个 Pigdev 语言插件从 `extensions` 安装。语言插件可单独开关，运行时依赖 Editor。 |
 | 可视化项目内容 | `space`，独立安装；启用 `ui` 后接入项目内容树和标签页。见 [Forge Space](space/README.md)。 |
-| 暂不继续开发 | `explorer`、`project`、`runtime`、`shell`；保留迁移状态，不纳入本轮验收或默认安装。没有 `explorer` 时，UI 的文件列表、刷新和预览仍可用；侧栏自定义文件变更入口不启用。 |
 
 ## 开发与启用
 
-1. 从仓库根目录执行 `npm ci --ignore-scripts`、`npm run hydrate:model-data`、`npm run build`。使用 Node ≥ 26.15.1。Windows 需要与宿主匹配的 pi-env daemon；详见 [Roam 开发说明](../../apps/roam/docs/developing.md)。根目录的依赖用于开发和加载此 checkout；不要在子目录里再安装一份宿主。独立 npm 包验证应复制到另一个目录，避免测试误解析到子目录中的第二份 Roam。
+1. 从仓库根目录执行 `npm ci --ignore-scripts`、`npm run hydrate:model-data`、`npm run build`。验证 Editor 或 Pigdev 还需在仓库根目录执行 `npm --prefix extensions ci --ignore-scripts --omit=dev`。使用 Node ≥ 26.15.1。Windows 需要与宿主匹配的 pi-env daemon；详见 [Roam 开发说明](../../apps/roam/docs/developing.md)。根目录的依赖用于开发和加载此 checkout；不要在子目录里再安装一份宿主。独立 npm 包验证应复制到另一个目录，避免测试误解析到子目录中的第二份 Roam。
 2. 用你平时使用的 Roam 入口和配置启动服务。安装前可先备份该 Pi 的数据；插件会直接使用该实例的配置、项目和聊天记录。
 3. 在原生 **Plugins → Add plugin** 选择单个插件的绝对目录，例如 `D:\pihub\extensions\forge\git`；或在仓库根目录使用原生 CLI：
 
@@ -34,4 +34,4 @@ npm run check:forge
 npm run test:forge
 ```
 
-此测试仅覆盖 `ui`、`git`、`usage`、`sessions`，使用临时 Pi 与真实 Roam 插件控制命令，不接触用户现有 Pi，也不打开浏览器或调用在线模型及供应商。各插件自身测试及兼容性边界见 [架构审计](AUDIT.md)。
+生命周期测试通过临时 Pi 的原生 Control 命令覆盖独立插件以及 Editor/Pigdev 共用源。浏览器布局回归在 `apps/roam/test/forge-rail-layout.test.ts`，启用 `PI_ROAM_BROWSER_TESTS=1` 后通过 Roam 测试 runner 运行。测试使用临时数据与模拟模型及凭据。各插件自身测试及兼容性边界见 [架构审计](AUDIT.md)。

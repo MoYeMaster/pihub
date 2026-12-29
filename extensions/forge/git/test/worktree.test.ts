@@ -23,6 +23,8 @@ type RepoResult = {
 	output: string;
 };
 type DialogueResult = {
+	status?: string;
+	unattributed?: number;
 	files: DialogueFile[];
 	additions: number;
 	deletions: number;
@@ -54,6 +56,7 @@ it("project Git uses a real worktree for snapshots, safe switching, diffs and bu
 		assert.equal(result.status, 0, result.stderr);
 		return result.stdout.trim();
 	};
+	let failSnapshot = false;
 	const host = {
 		id: "test",
 		joinPath: (parts: string[]) => ({ ok: true, value: join(...parts) }),
@@ -65,6 +68,10 @@ it("project Git uses a real worktree for snapshots, safe switching, diffs and bu
 		exists: (path: string) => ({ ok: true, value: existsSync(path) }),
 		exec(args: string[], options: { cwd: string; env: NodeJS.ProcessEnv;
 			onOutput: (text: string, _: undefined, info: { stream: string }) => void }) {
+			if (failSnapshot && args.at(-1) === "write-tree") {
+				failSnapshot = false;
+				return { ok: false, error: { message: "synthetic snapshot failure" } };
+			}
 			const result = spawnSync(args[0], args.slice(1), {
 				cwd: options.cwd, env: { ...process.env, ...options.env }, encoding: "utf8",
 			});
@@ -253,8 +260,12 @@ it("project Git uses a real worktree for snapshots, safe switching, diffs and bu
 		await signal(4, "after");
 		await signal(3, "end");
 		await signal(4, "end");
-		assert.equal(await track("dialogue-result", "native-3:1:3"), null);
-		assert.equal(await track("dialogue-result", "native-4:1:4"), null);
+		for (const key of ["native-3:1:3", "native-4:1:4"]) {
+			const result = await track("dialogue-result", key);
+			assert.equal(result?.status, "uncertain");
+			assert.deepEqual(result?.files, []);
+		}
+		assert.ok((await track("dialogue-list", "", "uncommitted"))?.unattributed);
 		await signal(5, "before");
 		put("tracked/generated.txt", "ambiguous\nexclusive\n");
 		await signal(5, "after");
@@ -327,6 +338,27 @@ it("project Git uses a real worktree for snapshots, safe switching, diffs and bu
 		}, false, context) as { output?: string };
 		assert.match(patch.output ?? "", /\+large line/);
 		assert.doesNotMatch(patch.output ?? "", /large-b\.txt|\+other line/);
+		// A later worktree edit must survive a whole-file revert of an earlier tool's changes.
+		put("tracked/generated.txt", "ambiguous\nexclusive\nmanual edit\n");
+		await assert.rejects(() => track("dialogue-revert-file", "native-5:1:5", "tracked/generated.txt"), /当前文件内容已变化/);
+		assert.match(readFileSync(join(folder, "generated.txt"), "utf8"), /manual edit/);
+
+		await signal(15, "before", "failed.txt");
+		put("tracked/failed.txt", "unconfirmed change\n");
+		failSnapshot = true;
+		await signal(15, "after");
+		await signal(15, "end");
+		const failed = await track("dialogue-result", "native-15:1:15");
+		assert.equal(failed?.status, "uncertain");
+		assert.deepEqual(failed?.files, []);
+
+		// Restart after an afterTool checkpoint and another tool's beforeTool. Only the checkpoint is recoverable.
+		await signal(16, "before", "checkpoint.txt", 16, 160);
+		put("tracked/checkpoint.txt", "captured\n");
+		await signal(16, "after", "", 16, 160);
+		await signal(16, "before", "interrupted.txt", 16, 161);
+		put("tracked/interrupted.txt", "unknown owner after restart\n");
+		assert.equal((await track("dialogue-result", "native-16:1:16"))?.status, "tracking");
 		const index = readFileSync(join(root, ".git", "index"));
 		run(["gc", "--prune=now"]);
 		// A legacy entry can outlive its actual Git objects. It must not hide the other history.
@@ -336,6 +368,32 @@ it("project Git uses a real worktree for snapshots, safe switching, diffs and bu
 		writeFileSync(metadata, JSON.stringify(state));
 		// A new connection starts with no in-memory metadata or patch cache.
 		const reopened = { ...host, id: "reopened" } as ExecutionEnv;
+		const interrupted = await execute(reopened, folder, {
+			op: "dialogue-result", path: "native-16:1:16", text: "", version: "",
+		}, false, context) as { status?: string; files: DialogueFile[] };
+		assert.equal(interrupted.status, "interrupted");
+		assert.deepEqual(interrupted.files.map(({ name }) => name), ["checkpoint.txt"]);
+		const lateClose: ToolEvent = {
+			kind: "end", conversation: 1, first: 16, last: 26,
+			at: { machine: "test", folder } as ToolEvent["at"],
+		};
+		await execute(reopened, folder, { op: "", path: "native-16:1:16", text: "", version: "" }, true, context,
+			{ tracking: { event: lateClose, file: "" } });
+		const recovered = await execute(reopened, folder, {
+			op: "dialogue-diff", path: "native-16:1:16", text: "", version: "",
+		}, false, context) as { output: string };
+		assert.match(recovered.output, /\+captured/);
+		assert.doesNotMatch(recovered.output, /interrupted\.txt/);
+
+		// Linked worktrees share objects and refs, but have independent tracking metadata and indexes.
+		const linked = join(root, "linked");
+		run(["worktree", "add", "--detach", linked, "HEAD"]);
+		const linkedList = await execute(host, join(linked, "tracked"), {
+			op: "dialogue-list", path: "", text: "", version: "",
+		}, false, context);
+		assert.deepEqual(linkedList, { results: [], pending: [] });
+		run(["worktree", "remove", linked]);
+
 		const historical = await execute(reopened, folder, {
 			op: "dialogue-patch", path: "native-11:1:11", text: shared, version: "",
 		}, false, context) as { kind: string; output?: string };

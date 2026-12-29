@@ -13,6 +13,8 @@ function missingObject(error: unknown): boolean {
 }
 
 export type DialogueFile = { path: string; name: string; status: string; additions: number | null; deletions: number | null };
+export type AttributionStatus = "tracking" | "interrupted" | "uncertain";
+
 export type DialogueRecord = {
 	key: string;
 	scope: string;
@@ -20,6 +22,9 @@ export type DialogueRecord = {
 	created: number;
 	title?: string;
 	last?: number;
+	active?: true;
+	worker?: string;
+	status?: AttributionStatus;
 	final?: string;
 	files?: DialogueFile[];
 	additions?: number;
@@ -27,8 +32,7 @@ export type DialogueRecord = {
 	reverts?: { all?: boolean; files?: string[]; hunks?: string[] };
 };
 type DialogueState = { records: Record<string, DialogueRecord> };
-const dialogueStates = new Map<string, DialogueState>();
-const repairedDialogues = new WeakSet<DialogueState>();
+const legacyBaselines = new Map<string, Set<string>>();
 const trackingByRepo = new Map<string, ToolChanges>();
 const dialogueQueues = new Map<string, Promise<void>>();
 const patches = new WeakMap<ExecutionEnv, PatchCache>();
@@ -157,10 +161,12 @@ export async function execute(
 	if (patchRead) {
 		if (options?.canSeeDialogue && !await options.canSeeDialogue(path)) return { kind: "missing" as const };
 		const record = await isolated(cacheKey, async () => (await loadDialogues()).state.records[path]);
-		if (!record?.final || record.scope !== prefix) return { kind: "missing" as const };
+		if (!record || record.scope !== prefix) return { kind: "missing" as const };
+		const status = attributionStatus(record);
+		if (!record.final && (op !== "dialogue-info" || !status)) return { kind: "missing" as const };
 		const files = record.files ?? [];
-		if (op === "dialogue-info") return { kind: "ready" as const, files, reverts: record.reverts ?? {} };
-		if (!files.some((file) => file.path === text)) return { kind: "missing" as const };
+		if (op === "dialogue-info") return { kind: "ready" as const, files, status, reverts: record.reverts ?? {} };
+		if (!record.final || !files.some((file) => file.path === text)) return { kind: "missing" as const };
 		const { base, final } = record;
 		let cache = patches.get(env);
 		if (!cache) patches.set(env, cache = new PatchCache());
@@ -177,73 +183,132 @@ export async function execute(
 		}
 	}
 	if (tracking) {
-		const { event, file } = tracking;
-		const owner = path;
-		const repoPath = file ? prefix + file : "";
+		const { event, file: trackedFile } = tracking;
+		const repoPath = trackedFile ? prefix + trackedFile : "";
 		return isolated(cacheKey, async () => {
 			let tracker = trackingByRepo.get(cacheKey);
+			const { state, file } = await loadDialogues();
+			if (event.kind === "before" && event.worker) {
+				const session = path.slice(0, path.indexOf(":") + 1);
+				const conversation = path.slice(0, path.lastIndexOf(":") + 1);
+				let recovered = false;
+				for (const record of Object.values(state.records)) {
+					if (!record.active || record.key === path || !record.key.startsWith(session)) continue;
+					// A new worker cannot finish an old tool. A new run in the same conversation also supersedes it.
+					if (record.worker === event.worker && !record.key.startsWith(conversation)) continue;
+					tracker?.progress(record.key, record.scope, "end");
+					delete record.active;
+					record.status = "interrupted";
+					recovered = true;
+				}
+				if (recovered) await saveDialogues(file, state);
+			}
+			const previous = state.records[path];
+			if (previous && (previous.scope !== prefix || !previous.active)) return { tracked: false };
+			if (previous && (!tracker?.has(path, prefix) || previous.worker !== event.worker)) {
+				// A worker or server replaced the one with the baseline. Keep its last proven checkpoint.
+				tracker?.progress(path, prefix, "end");
+				if (tracker?.idle) trackingByRepo.delete(cacheKey);
+				const { active: _active, ...checkpoint } = previous;
+				await saveRecord(file, state, { ...checkpoint, status: "interrupted" });
+				return { tracked: false, changed: true };
+			}
 			if (event.kind === "before") {
-				const baseline = await snapshotTree(repoPath);
 				if (!tracker) trackingByRepo.set(cacheKey, tracker = new ToolChanges());
-				tracker.begin(owner, event.task, prefix, repoPath, event.title, baseline);
-			} else if (!tracker) return { tracked: false };
-			else if (event.kind === "after") {
-				await tracker.end(owner, event.task, async (before, path, checkUnchanged) => {
+				const baseline = await snapshotTree(repoPath).catch(() => undefined);
+				tracker.begin(path, event.task, prefix, repoPath, baseline);
+				if (!previous) await saveRecord(file, state, {
+					key: path, scope: prefix, base: "", created: Date.now(), title: event.title,
+					active: true, ...(event.worker ? { worker: event.worker } : {}),
+				});
+				return { tracked: true };
+			}
+			if (!tracker) return { tracked: false };
+			if (event.kind === "after") {
+				await tracker.end(path, event.task, async (before, filePath, checkUnchanged) => {
 					if (event.blocked) return [];
 					const deltas = rawDeltas(await run(["diff", ...diffFlags, "--raw", "--no-renames", "--no-abbrev", "-z",
-						before, await snapshotTree(path), "--", path || scope,
-					])).filter((delta) => !path || delta.path === path);
-					if (!deltas.length && path && checkUnchanged) {
-						// A sibling in this run may have edited the file and then this call restored their shared baseline.
-						const tree = await run(["ls-tree", "-z", before, "--", path]);
+						before, await snapshotTree(filePath), "--", filePath || scope,
+					])).filter((delta) => !filePath || delta.path === filePath);
+					if (!deltas.length && filePath && checkUnchanged) {
+						// A sibling in this run can restore the shared baseline without producing a raw diff.
+						const tree = await run(["ls-tree", "-z", before, "--", filePath]);
 						const [mode = "000000", , oid = ""] = tree.split("\t", 1)[0]!.split(" ").filter(Boolean);
 						const blob = { mode, oid };
-						deltas.push({ path, before: blob, after: blob });
+						deltas.push({ path: filePath, before: blob, after: blob });
 					}
 					return deltas;
 				});
-			} else {
-				const finished = tracker.finish(owner, prefix);
-				if (tracker.idle) trackingByRepo.delete(cacheKey);
-				if (!finished?.deltas.length) return { tracked: true };
-				const { state, file } = await loadDialogues();
-				const previous = state.records[path];
-				if (previous?.final) return { tracked: true };
-				const base = await trackingTree(finished.deltas, "before");
-				const final = await trackingTree(finished.deltas, "after");
-				await saveRecord(file, state, { key: path, scope: prefix, base, final, created: Date.now(),
-					title: finished.title, last: event.last, ...await dialogueChanges(base, final) });
+			}
+			const progress = tracker.progress(path, prefix, event.kind === "end" ? "end" : "active");
+			if (tracker.idle) trackingByRepo.delete(cacheKey);
+			if (!progress || !previous) return { tracked: false };
+			const status = event.kind === "end" && event.interrupted ? "interrupted" : progress.incomplete ? "uncertain" : undefined;
+			const { active: _active, final: _final, status: _status, files: _files, additions: _additions, deletions: _deletions, ...identity } = previous;
+			const record: DialogueRecord = {
+				...identity, base: "",
+				...(status === undefined ? {} : { status }),
+				...(event.kind === "end" ? { last: event.last } : { active: true }),
+			};
+			if (event.kind === "end" && !status && !progress.deltas.length) {
+				delete state.records[path];
+				await saveDialogues(file, state);
+				await releaseSnapshots(previous);
 				return { tracked: true, changed: true };
 			}
-			return { tracked: true };
+			if (progress.deltas.length) {
+				try {
+					const base = await trackingTree(progress.deltas, "before");
+					const final = await trackingTree(progress.deltas, "after");
+					Object.assign(record, { base, final, ...await dialogueChanges(base, final) });
+				} catch {
+					// This checkpoint cannot replace the last one proved by a completed snapshot.
+					await saveRecord(file, state, { ...previous, status: "uncertain", ...(event.kind === "end" ? { active: undefined, last: event.last } : {}) });
+					return { tracked: false, changed: event.kind === "end" };
+				}
+			}
+			await saveRecord(file, state, record);
+			return { tracked: true, changed: event.kind === "end" };
 		});
 	}
+	function attributionStatus(record: DialogueRecord): AttributionStatus | undefined {
+		if (!record.active) return record.status;
+		return trackingByRepo.get(cacheKey)?.has(record.key, record.scope)
+			? "tracking" : "interrupted";
+	}
+
 	async function loadDialogues(): Promise<{ state: DialogueState; file: string }> {
 		const maybeFile = await env.joinPath([gitDir, "forge-ui-dialogues.json"], ctx);
 		if (!maybeFile.ok) throw Error("无法定位对话更改记录");
 		const file = maybeFile.value;
-		let state = dialogueStates.get(cacheKey);
-		if (!state) {
-			const text = await env.readTextFile(file, ctx);
-			if (!text.ok && text.error.code !== "not_found") throw Error("无法读取对话更改记录");
-			if (!text.ok) state = { records: {} };
-			else {
-				const value = JSON.parse(text.value) as Partial<DialogueState>;
-				if (!value?.records || typeof value.records !== "object" || Array.isArray(value.records))
-					throw Error("对话更改记录格式无效");
-				state = { records: value.records };
-			}
-			dialogueStates.set(cacheKey, state);
-		}
-		return { state, file };
+		const text = await env.readTextFile(file, ctx);
+		if (!text.ok && text.error.code !== "not_found") throw Error("无法读取对话更改记录");
+		if (!text.ok) return { state: { records: {} }, file };
+		const value = JSON.parse(text.value) as Partial<DialogueState>;
+		if (!value?.records || typeof value.records !== "object" || Array.isArray(value.records))
+			throw Error("对话更改记录格式无效");
+		return { state: { records: value.records }, file };
 	}
+
 	function snapshotRef(record: DialogueRecord) {
 		return `refs/forge/dialogues/${createHash("sha256").update(gitDir).update("\0").update(record.key).digest("hex")}`;
 	}
+	function snapshotObjects(record: DialogueRecord) {
+		return new Set([record.base, record.final].filter((oid): oid is string => !!oid));
+	}
 	async function pinRecord(record: DialogueRecord) {
 		const ref = snapshotRef(record);
-		await run(["update-ref", "--no-deref", `${ref}/base`, record.base]);
-		if (record.final) await run(["update-ref", "--no-deref", `${ref}/final`, record.final]);
+		// A crash before the metadata rename must leave the previous checkpoint's objects reachable.
+		for (const oid of snapshotObjects(record)) await run(["update-ref", "--no-deref", `${ref}/trees/${oid}`, oid]);
+	}
+	async function releaseSnapshots(record: DialogueRecord, keep?: DialogueRecord) {
+		const ref = snapshotRef(record);
+		const kept = keep ? snapshotObjects(keep) : new Set<string>();
+		for (const oid of snapshotObjects(record)) {
+			if (!kept.has(oid)) await run(["update-ref", "--no-deref", "-d", `${ref}/trees/${oid}`]);
+		}
+		await run(["update-ref", "--no-deref", "-d", `${ref}/base`]);
+		await run(["update-ref", "--no-deref", "-d", `${ref}/final`]);
 	}
 	async function saveDialogues(file: string, state: DialogueState) {
 		const temporary = `${file}.${randomBytes(8).toString("hex")}.tmp`;
@@ -258,19 +323,18 @@ export async function execute(
 	}
 	async function saveRecord(file: string, state: DialogueState, record: DialogueRecord) {
 		const records = { ...state.records, [record.key]: record };
-		const evicted = Object.values(records).sort((a, b) => b.created - a.created).slice(200);
+		const evicted = Object.values(records).filter((entry) => !entry.active || !trackingByRepo.get(cacheKey)?.has(entry.key, entry.scope))
+			.sort((a, b) => b.created - a.created).slice(200);
 		for (const old of evicted) delete records[old.key];
+		const previous = state.records[record.key];
 		await pinRecord(record);
 		await saveDialogues(file, { records });
 		state.records = records;
-		for (const old of evicted) {
-			const ref = snapshotRef(old);
-			await run(["update-ref", "--no-deref", "-d", `${ref}/base`]);
-			await run(["update-ref", "--no-deref", "-d", `${ref}/final`]);
-		}
+		if (previous?.base || previous?.final) await releaseSnapshots(previous, record);
+		for (const old of evicted) await releaseSnapshots(old);
 	}
 	async function snapshotTree(path = ""): Promise<string> {
-		if (!path) return temporaryTree(head || "--empty", async (extra) => {
+		if (!path) return temporaryTree((await run(["rev-parse", "--verify", "--quiet", "HEAD"], [0, 1])).trim() || "--empty", async (extra) => {
 			await run(["add", "-A", "--", scope], [0], extra);
 		});
 		// A file tool needs no copy of HEAD. Read tracked/ignored status from Git, but add only to a scratch index.
@@ -351,42 +415,6 @@ export async function execute(
 		return isolated(cacheKey, async () => {
 			const { state, file } = await loadDialogues();
 			const canSeeDialogue = options?.canSeeDialogue ?? (() => Promise.resolve(true));
-			if (!repairedDialogues.has(state)) {
-				repairedDialogues.add(state);
-				if (await repairLateFinishes(state)) await saveDialogues(file, state);
-			}
-			async function repairLateFinishes(current: DialogueState) {
-				let changed = false;
-				const scoped = Object.values(current.records).filter((r) => r.scope === prefix && r.last === undefined);
-				const groups = new Map<string, DialogueRecord[]>();
-				for (const record of scoped) {
-					if (!record.final) continue;
-					const identity = record.key.slice(0, record.key.lastIndexOf(":"));
-					const group = groups.get(identity);
-					if (group) group.push(record);
-					else groups.set(identity, [record]);
-				}
-				for (const group of groups.values()) {
-					group.sort((left, right) => left.created - right.created);
-					for (let index = 0; index + 1 < group.length; index++) {
-						const record = group[index]!, next = group[index + 1]!;
-						if (!record.final || record.final === next.base) continue;
-						const future = scoped.some((other) => other.created > record.created &&
-							(other.base === record.final || other.final === record.final));
-						if (!future) continue;
-						try {
-							const changes = await dialogueChanges(record.base, next.base);
-							const repaired = { ...record, final: next.base, ...changes };
-							await pinRecord(repaired);
-							current.records[record.key] = repaired;
-							changed = true;
-						} catch (error) {
-							if (!missingObject(error)) throw error;
-						}
-					}
-				}
-				return changed;
-			}
 			async function uncommittedRecords(records: readonly DialogueRecord[]) {
 				const status = await run(["status", "--porcelain=v1", "--no-renames", "-uall", "-z", "--", scope]);
 				const dirty = new Set(changes(status).map(({ file }) => file));
@@ -395,7 +423,7 @@ export async function execute(
 					const files = (record.files ?? []).filter((file) => dirty.has(file.path) && !record.reverts?.files?.includes(file.path));
 					return files.length ? [{ record, final: record.final, files }] : [];
 				});
-				if (!candidates.length) return [];
+				if (!candidates.length) return { records: [], unattributed: dirty.size };
 				const committed = head || await temporaryTree("--empty", async () => {});
 				const deltas = async (before: string, after: string) => rawDeltas(await run([
 					"diff", ...diffFlags, "--raw", "--no-renames", "--no-abbrev", "-z", before, after, "--", scope,
@@ -425,15 +453,25 @@ export async function execute(
 						deletions: matched.reduce((sum, file) => sum + (file.deletions ?? 0), 0),
 					});
 				}
-				return records.flatMap(({ key }) => {
+				return { records: records.flatMap(({ key }) => {
 					const matched = matchedRecords.get(key);
 					return matched ? [matched] : [];
-				});
+				}), unattributed: remaining.size };
 			}
 			const summary = (r: DialogueRecord) => ({
 				key: r.key, ...(r.title ? { title: r.title } : {}), ...(r.last === undefined ? {} : { last: r.last }),
-				files: r.files, additions: r.additions, deletions: r.deletions, reverts: r.reverts ?? {},
+				files: r.files ?? [], additions: r.additions ?? 0, deletions: r.deletions ?? 0,
+				reverts: r.reverts ?? {}, status: attributionStatus(r),
 			});
+			async function canRestoreFile(record: DialogueRecord, item: DialogueFile) {
+				const current = await snapshotTree(item.path);
+				const differs = async (tree: string) => (await run([
+					"diff", ...diffFlags, "--name-only", "-z", tree, current, "--", item.path,
+				])).length > 0;
+				if (!await differs(record.base)) return false;
+				if (await differs(record.final!)) throw Error(`当前文件内容已变化，无法安全撤回：${item.name}`);
+				return true;
+			}
 			async function restoreFile(record: DialogueRecord, item: DialogueFile) {
 				if (item.status === "A") {
 					const target = await env.joinPath([gitRoot, item.path], ctx);
@@ -484,17 +522,19 @@ export async function execute(
 				return visible;
 			}
 			if (op === "dialogue-list") {
-				const records = text === "uncommitted"
-					? (await uncommittedRecords(await visibleRecords(""))).filter((record) => !key || record.key.startsWith(key + ":"))
-					: await visibleRecords(key);
+				if (text === "uncommitted") {
+					const { records, unattributed } = await uncommittedRecords(await visibleRecords(""));
+					return { results: records.filter((record) => !key || record.key.startsWith(key + ":")).map(summary), pending: [], unattributed };
+				}
+				const records = await visibleRecords(key);
 				return {
-					results: records.filter((r) => r.final !== undefined).map(summary),
-					pending: records.filter((r) => r.final === undefined).map((r) => r.key),
+					results: records.filter((r) => r.final !== undefined || attributionStatus(r) !== undefined).map(summary),
+					pending: records.filter((r) => r.final === undefined && !attributionStatus(r)).map((r) => r.key),
 				};
 			}
 			if (op === "dialogue-conversations") {
 				const groups = new Map<string, Map<string, { turn: number; base: string; final: string; file: DialogueFile }[]>>();
-				for (const record of await uncommittedRecords(await visibleRecords(""))) {
+				for (const record of (await uncommittedRecords(await visibleRecords(""))).records) {
 					if (!record.final) continue;
 					const cut = record.key.lastIndexOf(":");
 					const identity = record.key.slice(0, cut);
@@ -534,7 +574,7 @@ export async function execute(
 			}
 			if (op === "dialogue-result") {
 				const record = state.records[key];
-				return record?.scope === prefix && record.final && await canSeeDialogue(key) ? summary(record) : null;
+				return record?.scope === prefix && (record.final || attributionStatus(record)) && await canSeeDialogue(key) ? summary(record) : null;
 			}
 			if (!await canSeeDialogue(key)) throw Error("找不到这段对话的更改快照");
 			if (op === "dialogue-baseline") {
@@ -543,6 +583,9 @@ export async function execute(
 					const title = text.trim().slice(0, 500);
 					record = { key, scope: prefix, base: await snapshotTree(), created: Date.now(), ...(title ? { title } : {}) };
 					await saveRecord(file, state, record);
+					let started = legacyBaselines.get(cacheKey);
+					if (!started) legacyBaselines.set(cacheKey, started = new Set());
+					started.add(key);
 				}
 				return { tracked: record.scope === prefix };
 			}
@@ -550,31 +593,32 @@ export async function execute(
 				const record = state.records[key];
 				if (!record || record.scope !== prefix) return null;
 				if (!record.final) {
-					const identity = key.slice(0, key.lastIndexOf(":"));
-					const next = Object.values(state.records)
-						.filter((other) => other !== record && other.last === undefined && other.scope === prefix && other.created > record.created &&
-							other.key.slice(0, other.key.lastIndexOf(":")) === identity)
-						.sort((left, right) => left.created - right.created)[0];
-					record.final = next?.base ?? await snapshotTree();
-					Object.assign(record, await dialogueChanges(record.base, record.final));
-					await pinRecord(record);
-					await saveDialogues(file, state);
+					const started = legacyBaselines.get(cacheKey);
+					if (!started?.has(key)) return null;
+					const final = await snapshotTree();
+					Object.assign(record, { final, ...await dialogueChanges(record.base, final) });
+					await saveRecord(file, state, record);
+					started.delete(key);
+					if (!started.size) legacyBaselines.delete(cacheKey);
 				}
 				return summary(record);
 			}
 			const record = state.records[key];
 			if (!record || record.scope !== prefix || !record.final) throw Error("找不到这段对话的更改快照");
 			if (dialogueRevert) {
+				if (record.active || record.status) throw Error("追踪未完整完成，无法安全撤回");
 				const reverts = record.reverts ??= {};
 				if (!reverts.all) {
 					if (op === "dialogue-revert-all") {
-						for (const item of record.files ?? []) await restoreFile(record, item);
+						const eligible = [];
+						for (const item of record.files ?? []) if (await canRestoreFile(record, item)) eligible.push(item);
+						for (const item of eligible) await restoreFile(record, item);
 						reverts.all = true;
 					} else if (op === "dialogue-revert-file") {
 						const item = record.files?.find((file) => file.path === text);
 						if (!item) throw Error("该文件不在此对话的更改中");
 						if (!reverts.files?.includes(item.path)) {
-							await restoreFile(record, item);
+							if (await canRestoreFile(record, item)) await restoreFile(record, item);
 							reverts.files = [...new Set([...(reverts.files ?? []), item.path])];
 						}
 					} else {

@@ -29,6 +29,7 @@ export { modelDefinition, modelInfo, typedModelInfo } from "./model-definitions.
 export { ModelRows, modelRows } from "./model-rows.ts";
 export { setPromptCache } from "./prompt-cache.ts";
 export { authorizeStored, CredentialChange, redactedAnswer, settleStored } from "./stored-credential.ts";
+export { StoredProviderAuthorization } from "./stored-provider-authorization.ts";
 
 /**
  * A pi-ai credential stored in Secrets under thing `thing` at `token`, as the owner's row selecting it has it: how it

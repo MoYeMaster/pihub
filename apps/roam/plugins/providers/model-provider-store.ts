@@ -59,7 +59,7 @@ import { Secrets, valueUnavailable, withSecret } from "@earendil-works/pi-roam/v
 import { AccountCatalog } from "./catalog-models.ts";
 import { type CheckKind, checkConfig } from "./check-config.ts";
 import { isReference, parseConfigValue, variablesOf } from "./config-value.ts";
-import { type CredentialRow, ModelProviderTypes } from "./contract.server.ts";
+import { type CredentialRow, ModelProviderTypes, StoredProviderAuthorization } from "./contract.server.ts";
 import {
 	COMPATIBLE_TYPE,
 	type ConfigRevision,
@@ -199,6 +199,10 @@ const PI_SLOT = "pi";
 
 /** Serves `ModelProviderStore` on `host`. */
 export function serveModelProviderStore(host: FacetHost<PiRoamPrincipal>): void {
+	host.serve(StoredProviderAuthorization, (_params, self) => {
+		const store = self.get(ModelProviderStore, {});
+		return { resolve: (args, ctx) => store.storedKeyForService(args, ctx) };
+	});
 	host.serve(
 		ModelProviderStore,
 		(_params, self) => {
@@ -951,6 +955,36 @@ export function serveModelProviderStore(host: FacetHost<PiRoamPrincipal>): void 
 					},
 				),
 				authorize: async ({ provider }, ctx) => (await request(provider, undefined, NO_BINDING, ctx)).auth,
+				storedKeyForService: async ({ provider, providerType }, ctx) => {
+					const budget = withAbortSignal(AbortSignal.timeout(REQUEST_BUDGET_MS), ctx);
+					const before = await bound(provider, CURRENT, budget, ctx);
+					const { row } = before;
+					if (
+						row.providerType !== providerType ||
+						row.keyFrom !== "secret" ||
+						!row.token ||
+						before.fileKey !== undefined ||
+						!sameRoute(row.signedFor, DEFAULT_ROUTE) ||
+						!signedForHere(before.setup, row.token, row.signedFor)
+					)
+						return null;
+					const { auth } = await authorizeStored(
+						{ ...row, thing: provider },
+						await awaitWithContext(providerOf(providerType), budget),
+						credentialRow(provider),
+						ctx,
+						budget.abortSignal,
+					);
+					const after = await bound(provider, CURRENT, budget, ctx);
+					if (
+						after.fileKey !== undefined ||
+						before.setup.revision !== after.setup.revision ||
+						after.row.providerType !== providerType ||
+						!sameKeySource(row, after.row)
+					)
+						return null;
+					return auth.apiKey ? { method: row.method, key: auth.apiKey } : null;
+				},
 				request: async ({ provider, model, modelRevision }, ctx) =>
 					(await request(provider, model, { kind: "model", model, modelRevision }, ctx)).auth,
 				catalogAuth: async ({ provider }, ctx) => {

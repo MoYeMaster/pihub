@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { it } from "node:test";
-import type { ThingId } from "@earendil-works/pi-roam/v1";
+import type { ProviderId } from "@earendil-works/pi-roam/v1/providers";
 import { providerRow } from "../vault.ts";
 
 it("selects the exact account and refuses ambiguous legacy lookups and non-secret rows", (t) => {
@@ -19,16 +19,13 @@ it("selects the exact account and refuses ambiguous legacy lookups and non-secre
 		('two', 'openai', 'fake-two', '', 'secret'),
 		('file', 'anthropic', '', '', 'config-value');`);
 	assert.deepEqual(
-		{ ...providerRow(dir, { kind: "provider", id: "two" as ThingId }) },
+		{ ...providerRow(dir, { kind: "provider", id: "two" as ProviderId }) },
 		{
 			provider: "two",
 			providerType: "openai",
-			token: "fake-two",
-			holder: "",
-			keyFrom: "secret",
 		},
 	);
 	assert.equal(providerRow(dir, { kind: "legacy-kind", providerType: "openai" }), undefined);
-	assert.equal(providerRow(dir, { kind: "provider", id: "missing" as ThingId }), undefined);
-	assert.equal(providerRow(dir, { kind: "provider", id: "file" as ThingId }), undefined);
+	assert.equal(providerRow(dir, { kind: "provider", id: "missing" as ProviderId }), undefined);
+	assert.equal(providerRow(dir, { kind: "provider", id: "file" as ProviderId }), undefined);
 });

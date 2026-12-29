@@ -82,6 +82,32 @@ export function canonicalTree(
   return result;
 }
 
+/** A missing row from the current view is not evidence of deletion. */
+export function reconcileTree(folders: readonly RailFolder[], tree: RailTree, visible: readonly string[]): RailTree {
+  const items = new Set(visible);
+  for (const [container, children] of Object.entries(tree)) {
+    if (isItemKey(container)) items.add(container);
+    for (const key of children) if (isItemKey(key)) items.add(key);
+  }
+  return canonicalTree(folders, tree, {}, [...items]);
+}
+
+/** Promote the children of a confirmed deletion to its former position. */
+export function removeNode(tree: RailTree, key: string, container = key): RailTree {
+  const where = parentOf(tree, key);
+  if (!where && tree[container] === undefined) return tree;
+  const next = { ...tree };
+  if (where) {
+    const siblings = [...next[where.parent]!];
+    siblings.splice(where.index, 1, ...(tree[container] ?? []));
+    next[where.parent] = siblings;
+  } else if (tree[container]?.length) {
+    next[RAIL_ROOT] = [...(next[RAIL_ROOT] ?? []), ...tree[container]];
+  }
+  delete next[container];
+  return next;
+}
+
 export function sameTree(a: RailTree | undefined, b: RailTree | undefined): boolean {
   if (a === b) return true;
   if (a === undefined || b === undefined) return false;

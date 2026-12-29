@@ -10,7 +10,7 @@
 - 打开会话时，进行中的主任务和子任务会按实际使用的供应商账号自动刷新额度：无缓存时立即查，之后距该账号上次查询结果满 1 分钟再查。同一账号共用缓存和在途请求；任务结束或离开会话后停止定时查询，仍可手动刷新。
 - 「模型供应商」列表里每个供应商条目右侧显示额度（仅使用 Pi Roam 自己保存的供应商凭据，查询不到就不显示；查不了显示圆圈 `!`；悬停卡片显示 `5h 0% 2h5min后重置`（不足 1 小时显示 `35min后重置`；悬停卡片打开时倒计时独立更新，刷新失败也保留上次额度与重置时间） / `每周 69% 6d14h后重置`，点击刷新）：
   - DeepSeek：余额；OpenRouter：积分；OpenAI Codex（ChatGPT Plus·Pro）：5h、周额度；Anthropic：5h、周额度。
-- 服务端按供应商条目的 ID 选择所保存的登录，不读取配置文件里的值，也不执行命令。同类型有多条记录时，旧的按类型查询会拒绝，不会猜选账号。OAuth 仍用已有的刷新流程和 Roam Secrets 写回；见下文发布限制。
+- 服务端按供应商条目的 ID 选择所保存的登录，不读取配置文件里的值，也不执行命令。同类型有多条记录时，旧的按类型查询会拒绝，不会猜选账号。OAuth 凭据的读取、续期和写回统一由 Roam 原生 Providers 处理。
 - 「使用情况」的数据由服务端 `UsageStats.scan` 直接从 Pi Roam 的存储只读汇总（不需要启动会话 Conversation Worker）：
   - 工作区树（「全局」与各项目、各会话）读自服务端 `server/store.sqlite`；
   - 每个会话的用量读自其 worker 存储 `workers/<session>/store.sqlite` 里的 `pi.harness.durable:entries`（只解析带 `"usage":{` 的条目）和 `pi.usage` 账本文档；
@@ -18,13 +18,13 @@
   - 每次扫描最多花约 120ms（`SCAN_BUDGET_MS`），没读完时回答 `more: true`，页面隔 250ms 再调一次接着读（受控并发、按需加载，一次只有一个请求在途）；
   - 页面保留上一次的回答：再次打开「使用情况」先用内存里的数据画热力图和表格，同时在后台增量刷新；切换「全部 / 全局 / 项目」不重新查询；
   - 扫描回答里带 `timings`（`tree`/`read`/`cache`/`total` 毫秒、`sessionsRead`/`sessionsCached`），以 `[forge.usage] scan` 打印到浏览器控制台便于诊断。
-- 供应商额度显示使用原生 `CodingRailRows.line`；聊天额度使用 `ComposerParts.footer`。报告使用原生 `SheetFrame` 和 `useSheet`，浏览器返回可关闭。报告入口挂在 Forge UI 的快捷条目卡片；其余功能无需安装 `forge.ui` 或 `forge.sessions`。
+- 供应商额度显示使用原生 `CodingRailRows.line`；聊天额度使用 `ComposerParts.footer`。报告使用原生 `SheetFrame` 和 `useSheet`，浏览器返回可关闭。报告入口挂在 Forge UI 的快捷条目卡片；其余功能无需安装 `forge.ui` 。
 
 ## 兼容范围与发布限制
 
-- 独立目录包，测试目标为 Pi Roam 1.12.0 与本 fork。运行依赖 Roam 的 `pi.secrets`；报告入口依赖 Forge UI 的 `RailShortcutItems`；Coding、Providers、Sessions 和 Transcript 提供相应页面扩展点，关闭它们不会使本插件的其他功能停止。
-- `stats.ts` 和 `vault.ts` 是 1.12.0 存储适配器，不是公开 Roam API。公开 `SessionSpend` 只有金额总计且需要 Worker，不能代替逐模型/工具账本；公开 `ModelProvider.info` 不返回凭据，`authorize` 限代理调用且不返回完整 OAuth 凭据。公开 `Secrets` 虽可按 token 操作，却不能选择供应商行或参加 Providers 的刷新租约。
-- **未满足发布条件：** SQLite 内部表和列没有跨版本保证。额度查询可避免本插件内对同一供应商并发刷新，并检查 Roam 已有的租约；检查仍不能原子取得 Roam 的租约，无法排除与原生请求同时刷新、令牌轮换失败的风险。未用真实账号或调用真实供应商。发布前需要公开的账本/额度接口，或经审查的稳定存储和刷新接口。
+- 额度查询依赖本 fork 的 `pi.providers` 服务端接口 `StoredProviderAuthorization`。接口只解析签入供应商默认地址时保存的登录，原生模型请求和额度查询共享同一个刷新租约。额度查询失败时只返回简短错误，不返回凭据或供应商响应正文。
+- `stats.ts` 和 `vault.ts` 仍是 Roam 1.12.0 存储适配器，分别读取用量账本及供应商身份。SQLite 内部表和列没有跨版本保证。已发布的上游 1.12.0 不包含本 fork 新增的授权接口。
+- 续期、并发和失败用模拟凭据验证。真实供应商的额度响应仍需另行验收。
 
 ## 测试
 

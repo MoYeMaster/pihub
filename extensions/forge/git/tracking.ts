@@ -5,8 +5,8 @@ export type TrackedEvent = { event: ToolEvent; file: string };
 type Blob = { mode: string; oid: string };
 export type Delta = { path: string; before: Blob; after: Blob };
 type Change = Delta & { start: number; end: number };
-type Run = { title: string; changes: Map<string, Change>; uncertain: Set<string> };
-type Call = { owner: string; scope: string; path: string; base: string; start: number; excluded: Set<string>; ambiguous: boolean };
+type Run = { changes: Map<string, Change>; uncertain: Set<string>; incomplete: boolean };
+type Call = { owner: string; scope: string; path: string; base?: string; start: number; excluded: Set<string>; ambiguous: boolean };
 
 export class ToolChanges {
 	private readonly calls = new Map<string, Call>();
@@ -16,8 +16,12 @@ export class ToolChanges {
 	/** No tool or run still owns a snapshot. */
 	get idle() { return this.runs.size === 0; }
 
+	has(owner: string, scope: string) {
+		return this.runs.has(`${owner}:${scope}`);
+	}
+
 	/** Registers a captured baseline before letting the tool run. */
-	begin(owner: string, task: number, scope: string, path: string, title: string, base: string) {
+	begin(owner: string, task: number, scope: string, path: string, base?: string) {
 		const id = `${owner}:${task}`;
 		if (this.calls.has(id)) return;
 		const call: Call = { owner, scope, path, base, start: ++this.sequence, excluded: new Set(), ambiguous: false };
@@ -26,16 +30,18 @@ export class ToolChanges {
 			if (path && other.path) {
 				if (path === other.path) call.ambiguous = other.ambiguous = true;
 			} else if (path) {
-				if (path.startsWith(other.scope)) { call.ambiguous = true; other.excluded.add(path); }
+				call.ambiguous = true;
+				if (path.startsWith(other.scope)) other.excluded.add(path);
 			} else if (other.path) {
-				if (other.path.startsWith(scope)) { other.ambiguous = true; call.excluded.add(other.path); }
-			} else if (scope.startsWith(other.scope) || other.scope.startsWith(scope)) {
+				other.ambiguous = true;
+				if (other.path.startsWith(scope)) call.excluded.add(other.path);
+			} else {
 				call.ambiguous = other.ambiguous = true;
 			}
 		}
 		this.calls.set(id, call);
 		const key = `${owner}:${scope}`;
-		if (!this.runs.has(key)) this.runs.set(key, { title, changes: new Map(), uncertain: new Set() });
+		if (!this.runs.has(key)) this.runs.set(key, { changes: new Map(), uncertain: new Set(), incomplete: false });
 	}
 
 	/** Attributes only the files whose ownership was unambiguous throughout the tool call. */
@@ -44,13 +50,26 @@ export class ToolChanges {
 		const call = this.calls.get(id);
 		if (!call) return;
 		this.calls.delete(id);
-		if (call.ambiguous) return;
 		const run = this.runs.get(`${owner}:${call.scope}`)!;
+		if (call.ambiguous || !call.base) {
+			run.incomplete = true;
+			return;
+		}
 		const end = ++this.sequence;
 		const previousAtPath = run.changes.get(call.path);
 		const checkUnchanged = previousAtPath !== undefined && call.start < previousAtPath.end;
-		for (const delta of await capture(call.base, call.path, checkUnchanged)) {
-			if (call.excluded.has(delta.path) || run.uncertain.has(delta.path)) continue;
+		let deltas: Delta[];
+		try {
+			deltas = await capture(call.base, call.path, checkUnchanged);
+		} catch {
+			run.incomplete = true;
+			return;
+		}
+		for (const delta of deltas) {
+			if (call.excluded.has(delta.path) || run.uncertain.has(delta.path)) {
+				run.incomplete = true;
+				continue;
+			}
 			const previous = run.changes.get(delta.path);
 			if (!previous) run.changes.set(delta.path, { ...delta, start: call.start, end });
 			else if (call.start < previous.end || sameBlob(previous.after, delta.before)) {
@@ -61,18 +80,25 @@ export class ToolChanges {
 				// The file changed outside this run between calls. A combined undo would erase that change too.
 				run.changes.delete(delta.path);
 				run.uncertain.add(delta.path);
+				run.incomplete = true;
 			}
 		}
 	}
 
-	/** Closes a run without taking a late snapshot of the working tree. */
-	finish(owner: string, scope: string) {
-		for (const [id, call] of this.calls) if (call.owner === owner && call.scope === scope) this.calls.delete(id);
+	/** Reads proven changes, optionally closing a run without taking a late snapshot. */
+	progress(owner: string, scope: string, phase: "active" | "end") {
 		const key = `${owner}:${scope}`;
 		const run = this.runs.get(key);
-		this.runs.delete(key);
 		if (!run) return;
-		return { title: run.title, deltas: [...run.changes.values()].filter((change) => !sameBlob(change.before, change.after)) };
+		if (phase === "end") {
+			for (const [id, call] of this.calls) {
+				if (call.owner !== owner || call.scope !== scope) continue;
+				run.incomplete = true;
+				this.calls.delete(id);
+			}
+			this.runs.delete(key);
+		}
+		return { incomplete: run.incomplete, deltas: [...run.changes.values()].filter((change) => !sameBlob(change.before, change.after)) };
 	}
 }
 
