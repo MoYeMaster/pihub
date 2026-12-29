@@ -2,11 +2,13 @@
 
 import { Button, Tabs } from "@earendil-works/elanor-react";
 import { lastName } from "@earendil-works/pi-roam/v1";
-import { CommandScope, useMessages } from "@earendil-works/pi-roam/v1/web";
+import { CommandScope, useCommand, useMessages } from "@earendil-works/pi-roam/v1/web";
 import { usePaneShown } from "@earendil-works/pi-roam/v1/web/layout";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
+import { createPortal } from "react-dom";
 import styles from "./editor.module.css";
 import type { EditorClient, EditorLocation, EditorOpenRequest } from "./editor-client.ts";
+import { SaveEditorFile } from "./editor-commands.ts";
 import { FileBuffer } from "./file-buffer.ts";
 import { FileSurface } from "./file-surface.tsx";
 import { messages } from "./messages.ts";
@@ -19,11 +21,13 @@ export type ForgeEditorProps = {
 	readonly client: EditorClient;
 	readonly openRequest?: EditorOpenRequest;
 	readonly embedded?: boolean;
+	/** Save slot in the host's tab row, used while only its own file is open. */
+	readonly saveTarget?: HTMLElement | null;
 	readonly onOpenDefinition?: (location: EditorLocation) => void;
 };
 
 /** Edits project files; one embedded file can use its host's tabs instead of a duplicate tab strip. */
-export function ForgeEditor({ client, openRequest, embedded, onOpenDefinition }: ForgeEditorProps) {
+export function ForgeEditor({ client, openRequest, embedded, saveTarget, onOpenDefinition }: ForgeEditorProps) {
 	const { t } = useMessages(messages);
 	const paneShown = usePaneShown();
 	const [tabs, setTabs] = useState<TabsState>({ entries: [] });
@@ -83,7 +87,10 @@ export function ForgeEditor({ client, openRequest, embedded, onOpenDefinition }:
 		window.addEventListener("beforeunload", warn);
 		return () => window.removeEventListener("beforeunload", warn);
 	}, [dirty]);
-	const showTabs = !embedded || tabs.entries.length > 1 || tabs.selected !== path;
+	const selectedBuffer = tabs.entries.find(({ buffer }) => buffer.path === tabs.selected)?.buffer;
+	const singleEmbeddedFile = embedded && tabs.entries.length === 1 && tabs.selected === path;
+	const externalSaveTarget = singleEmbeddedFile ? saveTarget : undefined;
+	const save = selectedBuffer && <SaveButton buffer={selectedBuffer} active={paneShown} />;
 	return (
 		<CommandScope>
 			<Tabs.Root
@@ -95,13 +102,18 @@ export function ForgeEditor({ client, openRequest, embedded, onOpenDefinition }:
 					if (entry) setTabs({ ...tabs, selected: entry.buffer.path });
 				}}
 			>
-				{showTabs && tabs.entries.length > 0 && (
-					<Tabs.List className={styles.tabs} aria-label={t("files")}>
-						{tabs.entries.map(({ buffer }) => (
-							<EditorTab key={buffer.path} buffer={buffer} />
-						))}
-					</Tabs.List>
-				)}
+				{externalSaveTarget
+					? paneShown && createPortal(save, externalSaveTarget)
+					: tabs.entries.length > 0 && (
+							<div className={styles.header}>
+								{save}
+								<Tabs.List className={styles.tabs} aria-label={t("files")}>
+									{tabs.entries.map(({ buffer }) => (
+										<EditorTab key={buffer.path} buffer={buffer} />
+									))}
+								</Tabs.List>
+							</div>
+						)}
 				{tabs.entries.length === 0 && <p className={styles.notice}>{t("empty")}</p>}
 				{tabs.entries.map(({ buffer, location }) => (
 					<Tabs.Panel key={buffer.path} value={buffer.path} keepMounted className={styles.panel}>
@@ -111,12 +123,34 @@ export function ForgeEditor({ client, openRequest, embedded, onOpenDefinition }:
 							client={client}
 							active={paneShown && tabs.selected === buffer.path}
 							onOpenDefinition={onOpenDefinition ?? open}
-							close={showTabs ? close : undefined}
+							close={singleEmbeddedFile ? undefined : close}
 						/>
 					</Tabs.Panel>
 				))}
 			</Tabs.Root>
 		</CommandScope>
+	);
+}
+
+function SaveButton({ buffer, active }: { buffer: FileBuffer; active: boolean }) {
+	const { t } = useMessages(messages);
+	const status = useSyncExternalStore(buffer.subscribe, buffer.snapshot);
+	const saving = status.kind === "ready" && status.saving;
+	const save = () => {
+		const current = buffer.snapshot();
+		if (current.kind === "ready" && current.dirty && current.conflict === undefined) void buffer.save(current.base);
+	};
+	useCommand(SaveEditorFile, active ? save : undefined);
+	return (
+		<Button
+			className={styles.save}
+			density="compact"
+			hierarchy="tertiary"
+			onClick={save}
+			disabled={status.kind !== "ready" || !status.dirty || saving || status.conflict !== undefined}
+		>
+			{t(saving ? "saving" : "save")}
+		</Button>
 	);
 }
 

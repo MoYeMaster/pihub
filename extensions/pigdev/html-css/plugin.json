@@ -1,0 +1,8 @@
+{
+	"$schema": "https://pi.dev/schemas/pi-roam-plugin.schema.json",
+	"name": "pigdev.html-css",
+	"version": "0.1.0",
+	"title": "HTML and CSS",
+	"description": "HTML and CSS highlighting and language server support for Forge Editor.",
+	"requires": ["forge.editor"]
+}

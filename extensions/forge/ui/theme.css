@@ -60,6 +60,10 @@
   background: transparent;
 }
 
+:is([data-coding-start], [data-coding-project]):has(> .forge-ui-start-dock .forge-ui-project-tab-pane:not([hidden]) [data-text-file-editor]) {
+  row-gap: 0;
+}
+
 :is([data-coding-start], [data-coding-project]):has(> .forge-ui-start-dock) > :not(.forge-ui-start-dock) {
   grid-area: 2 / 1;
   z-index: 1;
@@ -756,6 +760,7 @@
 .forge-ui-folder-picker p { margin: 0; }
 .forge-ui-project-status { display: block; margin: 6px; color: var(--semantic-color-text-secondary); }
 .forge-ui-file-preview { padding: 12px; overflow: auto; }
+.forge-ui-file-preview:has(> [data-text-file-editor]) { padding: 0; overflow: hidden; }
 .forge-ui-file-preview pre { margin: 0; tab-size: 4; }
 
 .forge-ui-foot {
@@ -967,6 +972,20 @@ button.forge-ui-shortcut {
   min-inline-size: 0;
   padding-inline: 10px;
 }
+
+:is(.forge-ui-tabbar, .forge-ui-start-tabs):has(> .forge-ui-editor-save-slot:not(:empty)) {
+  align-items: end;
+  padding-block-end: 0;
+}
+
+:is(.forge-ui-tabbar, .forge-ui-start-tabs) > .forge-ui-editor-save-slot {
+  display: inline-flex;
+  align-items: center;
+  flex: none;
+  padding-inline: 0;
+}
+
+:is(.forge-ui-tabbar, .forge-ui-start-tabs) > .forge-ui-editor-save-slot:empty { display: none; }
 
 .forge-ui-tab-strip {
   display: flex;

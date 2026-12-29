@@ -1,8 +1,8 @@
 // One tab's buffer, disk revision and in-flight file operations.
 
-import { isolateHistory, redoDepth, undoDepth } from "@codemirror/commands";
+import { isolateHistory, redo, redoDepth, undo, undoDepth } from "@codemirror/commands";
 import { diff } from "@codemirror/merge";
-import { type Annotation, type EditorState, Transaction } from "@codemirror/state";
+import { type Annotation, type EditorState, type Text, Transaction } from "@codemirror/state";
 import type { EditorView, ViewUpdate } from "@codemirror/view";
 import { type DiskVersion, diskVersion, reconcile } from "./buffer.ts";
 import type { EditorClient } from "./editor-client.ts";
@@ -29,6 +29,7 @@ export class FileBuffer {
 	view: EditorView | undefined;
 	#status: Status = { kind: "loading" };
 	#listeners = new Set<() => void>();
+	#documentListeners = new Set<(doc: Text) => void>();
 	#read = 0;
 	#reading = false;
 	#readAgain = false;
@@ -48,6 +49,36 @@ export class FileBuffer {
 	};
 
 	snapshot = () => this.#status;
+
+	/** Watches text changes, including disk reloads and history changes with no source view. */
+	subscribeDocument(listener: (doc: Text) => void): () => void {
+		this.#documentListeners.add(listener);
+		return () => {
+			this.#documentListeners.delete(listener);
+		};
+	}
+
+	/** Applies a visual edit only to the source version it was based on. */
+	editMarkdown(expected: Text, markdown: string): void {
+		const state = this.state;
+		if (this.view || !state || state.doc !== expected) return;
+		const changes = diff(expected.toString(), markdown, { scanLimit: 500, timeout: 25 }).map(
+			({ fromA, toA, fromB, toB }) => ({ from: fromA, to: toA, insert: markdown.slice(fromB, toB) }),
+		);
+		if (changes.length) this.#dispatch(state.update({ changes, userEvent: "input" }));
+	}
+
+	/** Reverses an edit from either editing surface, using the shared buffer history. */
+	undo(): boolean {
+		const state = this.state;
+		return state ? undo({ state, dispatch: (transaction) => this.#dispatch(transaction) }) : false;
+	}
+
+	/** Reapplies an edit from either editing surface, using the shared buffer history. */
+	redo(): boolean {
+		const state = this.state;
+		return state ? redo({ state, dispatch: (transaction) => this.#dispatch(transaction) }) : false;
+	}
 
 	/** Starts the tab's lifetime, and invalidates reads on close. */
 	mount(): () => void {
@@ -176,9 +207,7 @@ export class FileBuffer {
 			const changes = diff(state.doc.toString(), base.doc.toString(), { scanLimit: 500, timeout: 25 }).map(
 				({ fromA, toA, fromB, toB }) => ({ from: fromA, to: toA, insert: base.doc.slice(fromB, toB) }),
 			);
-			const transaction = state.update({ changes, annotations });
-			if (this.view) this.view.dispatch(transaction);
-			else this.state = transaction.state;
+			this.#dispatch(state.update({ changes, annotations }));
 		}
 		this.#set({
 			...this.#status,
@@ -187,7 +216,12 @@ export class FileBuffer {
 		});
 	}
 
-	#update({ state, docChanged }: ViewUpdate): void {
+	#dispatch(transaction: Transaction): void {
+		if (this.view) this.view.dispatch(transaction);
+		else this.#update(transaction);
+	}
+
+	#update({ state, docChanged }: Pick<ViewUpdate, "state" | "docChanged">): void {
 		this.state = state;
 		if (!docChanged) return;
 		const status = this.#status;
@@ -198,6 +232,7 @@ export class FileBuffer {
 		if (dirty !== status.dirty || undoable !== status.undoable || redoable !== status.redoable) {
 			this.#set({ ...status, dirty, undoable, redoable });
 		}
+		for (const listener of this.#documentListeners) listener(state.doc);
 	}
 
 	#set(status: Status): void {

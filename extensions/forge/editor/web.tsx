@@ -2,8 +2,8 @@
 
 import { defineFacet, Translations } from "@earendil-works/pi-roam/v1";
 import { Components, command, componentOf, useAction, useHeld } from "@earendil-works/pi-roam/v1/web";
-import { TextFileEditor, type TextFileEditorProps } from "@earendil-works/pi-roam/v1/web/files";
-import { useEffect, useMemo, useState } from "react";
+import { TextFileEditor, type TextFileEditorProps, TextFileSaveTarget } from "@earendil-works/pi-roam/v1/web/files";
+import { useContext, useEffect, useMemo, useState } from "react";
 import { EditorFiles } from "./contract.ts";
 import { EditorLanguages } from "./contract.web.ts";
 import { ForgeEditor } from "./editor.tsx";
@@ -20,6 +20,7 @@ export default defineFacet((host, self) => {
 });
 
 function OpenEditor({ workspace, machine, path, line, fallback, onKeepMounted }: TextFileEditorProps) {
+	const saveTarget = useContext(TextFileSaveTarget);
 	const hold = useHeld(EditorFiles, { workspace, machine }, [] as const);
 	const held = hold.kind === "ready" ? hold.held : undefined;
 	const plain = held?.plain;
@@ -72,10 +73,11 @@ function OpenEditor({ workspace, machine, path, line, fallback, onKeepMounted }:
 	}, [editing, onKeepMounted]);
 	if (!editing) return fallback;
 	return (
-		<div style={{ height: "100%", minHeight: "12rem" }}>
+		<div data-text-file-editor="" style={{ height: "100%", minHeight: 0 }}>
 			<ForgeEditor
 				client={client}
 				embedded
+				saveTarget={saveTarget}
 				openRequest={{ id: line ?? 0, path, ...(line === undefined ? {} : { line }) }}
 			/>
 		</div>

@@ -24,6 +24,8 @@ export function StartDock({ rail, place }: {
   const [screen, setScreen] = useState<HTMLElement | null>(null);
   const [leftViewTools, setLeftViewTools] = useState<HTMLElement | null>(null);
   const [rightViewTools, setRightViewTools] = useState<HTMLElement | null>(null);
+  const [leftSaveTarget, setLeftSaveTarget] = useState<HTMLSpanElement | null>(null);
+  const [rightSaveTarget, setRightSaveTarget] = useState<HTMLSpanElement | null>(null);
   const [savedZoom, setSavedZoom] = useDockZoom(place);
   useLayoutEffect(() => {
     const app = rail?.closest('[data-coding-app="desktop"]');
@@ -68,6 +70,7 @@ export function StartDock({ rail, place }: {
       <DockSplitter {...width} zone={zoomed} expand={expand} />
       <div className="forge-ui-start-tabs" data-zone="session">
         {chatClosed && !left.tabs.length && <span>会话</span>}
+        <span className="forge-ui-editor-save-slot" ref={setLeftSaveTarget} />
         <TabStrip label="会话区">
           {!chatClosed && <RegionContextMenu className="forge-ui-tab" render={<div data-selected={!left.active || undefined} />}
             target={{ area: "tab", id: "transcript", name: "聊天", workspace: place, zone: "session" }}
@@ -100,6 +103,7 @@ export function StartDock({ rail, place }: {
         </TabToolbar>}
       </div>
       <div className="forge-ui-start-tabs" data-zone="workspace">
+        <span className="forge-ui-editor-save-slot" ref={setRightSaveTarget} />
         {right.tabs.length === 0
           ? <span>工作区</span>
           : <TabStrip label="工作区">
@@ -116,8 +120,8 @@ export function StartDock({ rail, place }: {
             {right.active?.kind === "session" && <span ref={setRightViewTools} />}
           </TabToolbar>}
       </div>
-      <ProjectTabPanels workspace={place} tabs={left} zone="session" viewTools={leftViewTools} hidden={zoomed === "workspace"} />
-      <ProjectTabPanels workspace={place} tabs={right} zone="workspace" viewTools={rightViewTools} hidden={zoomed === "session"} />
+      <ProjectTabPanels workspace={place} tabs={left} zone="session" viewTools={leftViewTools} saveTarget={leftSaveTarget} hidden={zoomed === "workspace"} />
+      <ProjectTabPanels workspace={place} tabs={right} zone="workspace" viewTools={rightViewTools} saveTarget={rightSaveTarget} hidden={zoomed === "session"} />
     </div>,
     screen,
   );

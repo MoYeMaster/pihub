@@ -35,20 +35,52 @@ export function completionsFor(text: string, offset: number, result: CompletionL
 	const word = text.slice(0, offset).match(/[\p{ID_Continue}$]*$/u)?.[0] ?? "";
 	// CompletionList and a bare list are both distinct wire replies defined by LSP.
 	const items = result === null ? [] : Array.isArray(result) ? result : result.items;
-	return items
-		.filter((item) => item.insertTextFormat !== 2)
-		.slice(0, 100)
-		.map((item) => {
-			const edit = item.textEdit;
-			const range = edit === undefined ? undefined : InsertReplaceEdit.is(edit) ? edit.insert : edit.range;
-			return {
-				label: item.label,
-				insert: edit?.newText ?? item.insertText ?? item.label,
-				...(item.detail === undefined ? {} : { detail: item.detail }),
-				from: range === undefined ? offset - word.length : offsetOf(lines, text.length, range.start),
-				to: range === undefined ? offset : offsetOf(lines, text.length, range.end),
-			};
+	const completions: { label: string; insert: string; detail?: string; from: number; to: number }[] = [];
+	for (const item of items) {
+		const edit = item.textEdit;
+		const range = edit === undefined ? undefined : InsertReplaceEdit.is(edit) ? edit.insert : edit.range;
+		const template = edit?.newText ?? item.insertText ?? item.label;
+		const insert = item.insertTextFormat === 2 ? snippetDefaults(template) : template;
+		if (insert === undefined) continue;
+		completions.push({
+			label: item.label,
+			insert,
+			...(item.detail === undefined ? {} : { detail: item.detail }),
+			from: range === undefined ? offset - word.length : offsetOf(lines, text.length, range.start),
+			to: range === undefined ? offset : offsetOf(lines, text.length, range.end),
 		});
+		if (completions.length === 100) break;
+	}
+	return completions;
+}
+
+function snippetDefaults(template: string): string | undefined {
+	// The editor inserts text, not a snippet session. Keep numbered placeholder defaults and their mirrors.
+	const field = /\$(\d+)|\$\{(\d+)(?::((?:\\[\\$}]|[^\\$}])*))?\}/y;
+	const defaults = new Map<string, string>();
+	const chunks: (string | { index: string })[] = [];
+	let start = 0;
+	for (let cursor = 0; cursor < template.length; cursor++) {
+		const char = template[cursor];
+		const next = template[cursor + 1];
+		if (char === "\\" && (next === "\\" || next === "$" || next === "}")) {
+			chunks.push(template.slice(start, cursor), next);
+			start = ++cursor + 1;
+		} else if (char === "$") {
+			field.lastIndex = cursor;
+			const match = field.exec(template);
+			if (!match) return undefined; // Variables, choices, or transforms need an actual snippet engine.
+			const index = match[1] ?? match[2];
+			if (match[3] !== undefined) defaults.set(index, match[3].replace(/\\([\\$}])/g, "$1"));
+			chunks.push(template.slice(start, cursor), { index });
+			start = field.lastIndex;
+			cursor = start - 1;
+		}
+	}
+	return (
+		chunks.map((chunk) => (typeof chunk === "string" ? chunk : (defaults.get(chunk.index) ?? ""))).join("") +
+		template.slice(start)
+	);
 }
 
 export function diagnosticsFor(text: string, values: readonly Diagnostic[]) {

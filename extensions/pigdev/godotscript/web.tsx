@@ -6,6 +6,7 @@ import { EditorLanguages, editorLanguage } from "../../forge/editor/contract.web
 export default defineFacet((_host, self) => {
 	self.contribute(EditorLanguages, [
 		editorLanguage({
+			kind: "stream",
 			extensions: ["gd"],
 			start: "root",
 			states: {

@@ -269,6 +269,14 @@ it("project Git uses a real worktree for snapshots, safe switching, diffs and bu
 		await signal(7, "after", "", 7, 71);
 		await signal(7, "end");
 		assert.equal(await track("dialogue-result", "native-7:1:7"), null);
+
+		run(["add", "tracked/b.txt"]);
+		run(["commit", "-m", "Commit the second turn"]);
+		put("tracked/b.txt", "same conversation, next prompt\nlater edit\n");
+		const pendingChanges = await track("dialogue-list", "", "uncommitted");
+		assert.ok(pendingChanges?.results.some((record) => record.key === "native-2:1:2"));
+		assert.ok(!pendingChanges?.results.some((record) => record.key === "native-1:1:6"));
+		assert.ok((await track("dialogue-list", ""))?.results.some((record) => record.key === "native-1:1:6"));
 	} finally {
 		rmSync(root, { recursive: true, force: true });
 	}

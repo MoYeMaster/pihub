@@ -2,17 +2,19 @@ import { Tooltip } from "@earendil-works/elanor-react";
 import type { ThingId } from "@earendil-works/pi-roam/v1";
 import { plugin, useAction, useHeld, useMe, usePageSlot } from "@earendil-works/pi-roam/v1/web";
 import type { RailRow } from "@earendil-works/pi-roam/v1/web/coding";
-import { type MouseEvent, type ReactNode, useCallback, useEffect } from "react";
+import { type MouseEvent, type ReactNode, useCallback, useEffect, useState } from "react";
 import { UsageQuota } from "./contract.ts";
 import { app } from "./plugin.ts";
 import css from "./quota.module.css";
 import { scheduleQuotaRefresh } from "./quota-refresh.ts";
+import { quotaResetText } from "./quota-reset.ts";
 import type { Quota } from "./usage.ts";
 
 /** One provider's live quota, as `UsageQuota.check` answered it (kept in a page slot for a few minutes). */
 export type QuotaEntry = { at: number; list?: Quota[]; error?: string; account?: string; plan?: string };
 type Cache = Record<string, QuotaEntry>;
 const FRESH_MS = 5 * 60 * 1000;
+const COUNTDOWN_TICK_MS = 15_000;
 const pending = new Map<string, Promise<void>>();
 
 const QuotaCache = plugin(app.name).pageSlot("quota-cache", {
@@ -94,7 +96,12 @@ function useProviderQuota(thing: ThingId, name: string, mode: "on-open" | "while
 				result.kind === "done" ? parseAnswer(result.value) : { at: Date.now(), error: result.error };
 			// Cleared before the cache update renders, so the finished answer doesn't show as still loading.
 			pending.delete(thing);
-			setCache((previous) => ({ ...previous, [thing]: next }));
+			setCache((previous) => {
+				const before = previous[thing];
+				// A failed refresh keeps the last quota and its reset deadline so the countdown continues.
+				const kept = !next.list?.length && before?.list?.length ? { ...before, ...next, list: before.list } : next;
+				return { ...previous, [thing]: kept };
+			});
 		});
 		pending.set(thing, job);
 		await job;
@@ -114,21 +121,27 @@ export function ActiveQuotaRefresh({ provider, name }: Pick<BadgeProps, "provide
 	return null;
 }
 
+/** A clock that ticks while a quota's hover card is open, independent of quota refreshes. */
+function useQuotaClock(active: boolean): number {
+	const [now, setNow] = useState(() => Date.now());
+	useEffect(() => {
+		if (!active) return;
+		setNow(Date.now());
+		const timer = setInterval(() => setNow(Date.now()), COUNTDOWN_TICK_MS);
+		return () => clearInterval(timer);
+	}, [active]);
+	return active ? Math.max(now, Date.now()) : Date.now();
+}
+
 /** One row of the hover card, in three aligned columns: label, value, reset. */
-function cardRow(q: Quota): { label: string; value: string; reset: string } {
+function cardRow(q: Quota, now: number): { label: string; value: string; reset: string } {
 	if (q.unit !== "%") return { label: q.label, value: formatMoney(q), reset: "" };
-	const value = `${Math.round(q.remaining)}%`;
-	const at = q.reset ? Date.parse(q.reset) : Number.NaN;
-	const ms = Number.isFinite(at) ? at - Date.now() : undefined;
-	const weekly = q.label.startsWith("周");
 	const label = q.label === "周额度" ? "每周" : q.label.replace(/^周额度\s*/, "每周 ");
-	if (ms === undefined) return { label, value, reset: "" };
-	if (ms <= 0) return { label, value, reset: "即将重置" };
-	if (ms < 3600000) return { label, value, reset: `${Math.max(1, Math.ceil(ms / 60000))}min后重置` };
-	if (q.label === "5h") return { label: "5h", value, reset: `${Math.max(1, Math.ceil(ms / 3600000))}h后重置` };
-	const days = Math.floor(ms / 86400000);
-	const hours = Math.floor((ms % 86400000) / 3600000);
-	return { label, value, reset: weekly ? `${days}d${hours}h后重置` : `${hours}h后重置` };
+	return {
+		label,
+		value: `${Math.round(q.remaining)}%`,
+		reset: quotaResetText(q.label, q.reset, now),
+	};
 }
 
 function formatMoney(q: Quota): string {
@@ -288,13 +301,15 @@ function QuotaMark({
 	inline,
 }: QuotaMarkState & { readonly fallback: boolean; readonly inline?: boolean }) {
 	const list = entry?.list ?? [];
+	const [tipOpen, setTipOpen] = useState(false);
+	const now = useQuotaClock(tipOpen);
 	const refreshOnClick = (event: MouseEvent<HTMLButtonElement>) => {
 		event.preventDefault();
 		event.stopPropagation();
 		void refresh();
 	};
 	const trigger = (content: ReactNode) => (
-		<Tooltip.Root>
+		<Tooltip.Root onOpenChange={setTipOpen}>
 			<Tooltip.Trigger
 				render={
 					<button
@@ -315,22 +330,25 @@ function QuotaMark({
 				<Tooltip.Positioner side="top" align="end">
 					<Tooltip.Popup className={css.tip}>
 						{list.length > 0 ? (
-							<div className={css.tipGrid}>
-								{list.flatMap((q) => {
-									const row = cardRow(q);
-									return [
-										<span key={`label:${q.label}:${q.unit}`} className={css.tipLabel}>
-											{row.label}
-										</span>,
-										<span key={`value:${q.label}:${q.unit}`} className={css.tipValue}>
-											{row.value}
-										</span>,
-										<span key={`reset:${q.label}:${q.unit}`} className={css.tipReset}>
-											{row.reset}
-										</span>,
-									];
-								})}
-							</div>
+							<>
+								<div className={css.tipGrid}>
+									{list.flatMap((q) => {
+										const row = cardRow(q, now);
+										return [
+											<span key={`label:${q.label}:${q.unit}`} className={css.tipLabel}>
+												{row.label}
+											</span>,
+											<span key={`value:${q.label}:${q.unit}`} className={css.tipValue}>
+												{row.value}
+											</span>,
+											<span key={`reset:${q.label}:${q.unit}`} className={css.tipReset}>
+												{row.reset}
+											</span>,
+										];
+									})}
+								</div>
+								{entry?.error ? <span className={css.tipLine}>{entry.error}</span> : null}
+							</>
 						) : (
 							<span className={css.tipLine}>
 								{entry?.error ?? (blocked ? "仅实例所有者可查询额度" : "暂无额度数据")}

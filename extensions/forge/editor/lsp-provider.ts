@@ -22,6 +22,10 @@ export type LspLaunch = (
 	env?: Readonly<Record<string, string>>;
 	/** Provider settings included in the standard LSP initialize request. */
 	initializationOptions?: unknown;
+	/** Trusted server configuration keyed by exact LSP workspace/configuration section. */
+	settings?: Readonly<Record<string, unknown>>;
+	/** Some servers only offer completion if the client can insert snippet defaults. */
+	completionSnippets?: true;
 	/** Releases launch resources after the transport closes and the child exits. */
 	dispose?: () => void | Promise<void>;
 };

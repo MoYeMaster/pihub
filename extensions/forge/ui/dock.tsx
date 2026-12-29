@@ -3,6 +3,7 @@ import type { SessionId, WorkspaceId } from "@earendil-works/pi-roam/v1";
 import { SessionWorkspace } from "@earendil-works/pi-roam/v1/sessions";
 import { AddIcon, ArrowBackIcon, ChatBubbleIcon, CloseIcon, createPortal, ExpandMoreIcon, Menu, useKindIcon, usePageSlot, useWorkspace } from "@earendil-works/pi-roam/v1/web";
 import { type SessionTabPick, useSessionTabs } from "@earendil-works/pi-roam/v1/web/coding";
+import { TextFileSaveTarget } from "@earendil-works/pi-roam/v1/web/files";
 import { groupOf, type Pane, type PaneId, type PaneLayoutProps, PaneShown, usePaneShown } from "@earendil-works/pi-roam/v1/web/layout";
 import { useRoute } from "@earendil-works/pi-roam/v1/web/kit";
 import { type CSSProperties, type PointerEvent, useCallback, useContext, useEffect, useLayoutEffect, useRef, useState } from "react";
@@ -67,6 +68,8 @@ function SessionDock(props: PaneLayoutProps & { session?: WorkspaceId }) {
   const zoom = savedZoom ?? undefined;
   const [leftViewTools, setLeftViewTools] = useState<HTMLElement | null>(null);
   const [rightViewTools, setRightViewTools] = useState<HTMLElement | null>(null);
+  const [leftSaveTarget, setLeftSaveTarget] = useState<HTMLSpanElement | null>(null);
+  const [rightSaveTarget, setRightSaveTarget] = useState<HTMLSpanElement | null>(null);
   const workspace = useRef<HTMLDivElement>(null);
   const dragged = useRef<PaneId | undefined>(undefined);
   const previousFocus = useRef<PaneId | undefined>(undefined);
@@ -196,6 +199,7 @@ function SessionDock(props: PaneLayoutProps & { session?: WorkspaceId }) {
             }}>
             {group.length === 0 && projectTabs.tabs.length === 0 &&
               <span className="forge-ui-zone-label">{zone === LEFT ? "会话" : "工作区"}</span>}
+            <span className="forge-ui-editor-save-slot" ref={zone === LEFT ? setLeftSaveTarget : setRightSaveTarget} />
             <TabStrip label={zone === LEFT ? "会话区" : "工作区"}>
               {group.map((item) => {
                 const { pane, title: originalTitle, icon: Icon = paneIcon(item), closable } = item;
@@ -348,7 +352,8 @@ function SessionDock(props: PaneLayoutProps & { session?: WorkspaceId }) {
               </TabToolbar>
             </div>}
             {header}
-            <PaneShown value={shown}><div className="forge-ui-pane-content">
+            <PaneShown value={shown}><TextFileSaveTarget.Provider value={shown ? zone === LEFT ? leftSaveTarget : rightSaveTarget : null}>
+            <div className="forge-ui-pane-content">
               {session && (isChat || isSubagentPane(pane)) ? (
                 <ChatFileLinks session={session as SessionId} workspace={project ?? undefined} destination={destination}
                   onOpenFile={fullscreen === "floating" ? () => setZoom(zone) : undefined}>
@@ -356,13 +361,13 @@ function SessionDock(props: PaneLayoutProps & { session?: WorkspaceId }) {
                     : <SubagentPresentation session={session as SessionId} workspace={project ?? undefined} destination={destination}>{content}</SubagentPresentation>}
                 </ChatFileLinks>
               ) : content}
-            </div></PaneShown>
+            </div></TextFileSaveTarget.Provider></PaneShown>
           </div>
         );
       })}
       {project && <>
-        <ProjectTabPanels workspace={project} tabs={leftTabs} zone={LEFT} viewTools={leftViewTools} hidden={!!fullscreen && fullscreen !== LEFT} />
-        <ProjectTabPanels workspace={project} tabs={rightTabs} zone={RIGHT} viewTools={rightViewTools} hidden={!!fullscreen && fullscreen !== RIGHT} />
+        <ProjectTabPanels workspace={project} tabs={leftTabs} zone={LEFT} viewTools={leftViewTools} saveTarget={leftSaveTarget} hidden={!!fullscreen && fullscreen !== LEFT} />
+        <ProjectTabPanels workspace={project} tabs={rightTabs} zone={RIGHT} viewTools={rightViewTools} saveTarget={rightSaveTarget} hidden={!!fullscreen && fullscreen !== RIGHT} />
       </>}
       {floating && minimized && !fullscreen && (
         <button type="button" className="forge-ui-chat-restore" aria-expanded={false}

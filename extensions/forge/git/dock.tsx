@@ -701,13 +701,10 @@ type PanelConversation = {
 	readonly additions: number;
 	readonly deletions: number;
 };
-type ConversationTotal = { readonly additions: number; readonly deletions: number };
-
-function dialogueGroups(summaries: readonly DialogueSummary[], dirty: ReadonlySet<string>,
-	totals: ReadonlyMap<string, ConversationTotal>): PanelConversation[] {
+function dialogueGroups(summaries: readonly DialogueSummary[]): PanelConversation[] {
 	const rows = summaries.flatMap((summary) => {
 		if (summary.reverts?.all) return [];
-		const files = summary.files.filter((file) => dirty.has(file.path) && !summary.reverts?.files?.includes(file.path));
+		const files = summary.files;
 		if (!files.length) return [];
 		const meta = dialogueMeta(summary.key);
 		const additions = files.reduce((sum, file) => sum + (file.additions ?? 0), 0);
@@ -725,11 +722,10 @@ function dialogueGroups(summaries: readonly DialogueSummary[], dirty: ReadonlySe
 		});
 	}
 	return [...groups.values()].map(({ identity, session, conversation, rows: turns }) => {
-		const total = totals.get(identity);
 		return {
 			identity, session, conversation,
-			additions: total?.additions ?? turns.reduce((sum, row) => sum + row.additions, 0),
-			deletions: total?.deletions ?? turns.reduce((sum, row) => sum + row.deletions, 0),
+			additions: turns.reduce((sum, row) => sum + row.additions, 0),
+			deletions: turns.reduce((sum, row) => sum + row.deletions, 0),
 			turns: turns.map(({ summary, files, additions, deletions, meta }, index) => ({
 				key: summary.key, ...(summary.title ? { title: summary.title } : {}),
 				turn: Number(meta.turn) as EntryRecord["id"], ordinal: index + 1,
@@ -748,62 +744,21 @@ export function ChangesPanel(props: SidebarProps) {
 
 function ChangesBrowser({ workspace, location, openConversationDiff }: SidebarProps & { location: Location }) {
 	const git = useGit(workspace, location);
-	const [data, setData] = useState<{
-		summaries: readonly DialogueSummary[]; dirty: ReadonlySet<string>; writable: boolean;
-		totals: ReadonlyMap<string, ConversationTotal>;
-	}>();
-	const [failure, setFailure] = useState<string>();
+	const [repo] = usePageSlot(State, workspace);
+	const token = repo?.token;
+	const [data, setData] = useState<{ summaries: readonly DialogueSummary[]; writable: boolean }>();
 	const [manual, reload] = useState(0);
 	useEffect(() => {
 		if (!git.ready) return;
-		let dead = false;
-		let active = false;
-		const refresh = async () => {
-			if (dead || active || document.hidden) return;
-			active = true;
-			try {
-				const snapshot = await git.talk("snapshot");
-				if (dead || !snapshot) return;
-				const rows = Array.isArray(snapshot.files) ? snapshot.files as { file: string }[] : [];
-				let summaries: DialogueSummary[] | undefined = [];
-				let totals = new Map<string, ConversationTotal>();
-				if (!snapshot.empty) {
-					summaries = (await git.talk("dialogue-list"))?.results as DialogueSummary[] | undefined;
-					const overview = await git.talk("dialogue-conversations") as
-						{ conversations?: readonly ({ identity: string } & ConversationTotal)[] } | undefined;
-					if (dead || summaries === undefined || overview === undefined) return;
-					totals = new Map((overview.conversations ?? []).map((item) => [item.identity, {
-						additions: item.additions, deletions: item.deletions,
-					}]));
-				}
-				if (dead || summaries === undefined) return;
-				setData({
-					summaries,
-					dirty: new Set(rows.map((row) => row.file)),
-					writable: !!snapshot.writable,
-					totals,
-				});
-				setFailure(undefined);
-			} catch (error) {
-				if (!dead) setFailure(error instanceof Error ? error.message : String(error));
-			} finally {
-				active = false;
-			}
-		};
-		void refresh();
-		const timer = setInterval(() => void refresh(), 4000);
-		const visible = () => void refresh();
-		document.addEventListener("visibilitychange", visible);
-		return () => {
-			dead = true;
-			clearInterval(timer);
-			document.removeEventListener("visibilitychange", visible);
-		};
-	}, [git.ready, git.talk, git.revision, manual]);
-	const groups = useMemo(() => dialogueGroups(data?.summaries ?? [], data?.dirty ?? new Set<string>(),
-		data?.totals ?? new Map<string, ConversationTotal>()), [data]);
+		let live = true;
+		void git.talk("dialogue-list", "", "uncommitted").then((next) => {
+			if (live && next) setData({ summaries: next.results, writable: next.writable });
+		});
+		return () => { live = false; };
+	}, [git.ready, git.talk, git.revision, token, manual]);
+	const groups = useMemo(() => dialogueGroups(data?.summaries ?? []), [data]);
 	const writable = !!data?.writable;
-	const error = failure ?? git.error ?? (git.held.kind === "failed" ? git.held.error : undefined);
+	const error = git.error ?? (git.held.kind === "failed" ? git.held.error : undefined);
 	return <div className={css.changesBrowser} data-forge-changes-browser="">
 		<div className={css.browserBar}>
 			<span>未提交更改 · 按对话</span>

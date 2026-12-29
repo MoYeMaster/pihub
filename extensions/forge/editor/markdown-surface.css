@@ -1,0 +1,64 @@
+/* Gives the visual editor the surrounding file pane's palette and scroll area. */
+[data-forge-editor-visual] {
+	flex: 1 1 0;
+	min-height: 0;
+	min-width: 0;
+	overflow: auto;
+	background: var(--semantic-color-background-canvas);
+	color: var(--semantic-color-text-primary);
+}
+
+[data-forge-editor-markdown],
+[data-forge-editor-visual] .milkdown {
+	display: flex;
+	flex: 1;
+	flex-direction: column;
+}
+
+[data-forge-editor-markdown] {
+	min-height: 100%;
+}
+
+[data-forge-editor-visual] .milkdown {
+	--crepe-color-background: var(--semantic-color-background-canvas);
+	--crepe-color-on-background: var(--semantic-color-text-primary);
+	--crepe-color-surface: var(--semantic-color-background-fill-secondary);
+	--crepe-color-surface-low: var(--semantic-color-background-fill-secondary);
+	--crepe-color-on-surface: var(--semantic-color-text-primary);
+	--crepe-color-on-surface-variant: var(--semantic-color-text-secondary);
+	--crepe-color-outline: var(--semantic-color-text-secondary);
+	--crepe-color-primary: var(--semantic-color-text-link);
+	--crepe-color-secondary: var(--semantic-color-background-fill-secondary);
+	--crepe-color-on-secondary: var(--semantic-color-text-primary);
+	--crepe-color-inline-code: var(--semantic-color-text-code-keyword);
+	--crepe-color-error: var(--semantic-color-text-negative);
+	--crepe-color-hover: var(--semantic-color-background-fill-ghost-neutral-hover);
+	--crepe-color-selected: var(--semantic-color-background-fill-ghost-neutral-hover);
+	--crepe-color-inline-area: var(--semantic-color-background-fill-secondary);
+	--crepe-font-title: inherit;
+	--crepe-font-default: inherit;
+	--crepe-font-code: var(--semantic-typography-code-primary-font-family);
+	--crepe-shadow-1: 0 2px 8px #0003;
+	--crepe-shadow-2: 0 4px 16px #0003;
+}
+
+[data-forge-editor-visual] .milkdown .ProseMirror {
+	flex: 1;
+	padding: 16px clamp(12px, 4vw, 40px);
+	outline: none;
+	overflow-wrap: anywhere;
+}
+
+[data-forge-editor-visual] .milkdown pre {
+	overflow-x: auto;
+	padding: 12px;
+	background: var(--crepe-color-inline-area);
+}
+
+[data-forge-editor-visual] .milkdown img {
+	max-width: 100%;
+}
+
+[data-forge-editor-visual] .milkdown a {
+	color: var(--crepe-color-primary);
+}

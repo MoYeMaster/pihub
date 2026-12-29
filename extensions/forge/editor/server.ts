@@ -14,16 +14,15 @@ import {
 	type PiRoamPrincipal,
 } from "@earendil-works/pi-roam/v1";
 import { ThisDevice } from "@earendil-works/pi-roam/v1/environments";
-import { callerOfPrincipal, givesTo, ServerRuntime, Things } from "@earendil-works/pi-roam/v1/server";
+import { callerOfPrincipal, givesTo, Things } from "@earendil-works/pi-roam/v1/server";
 import { placeAccess } from "@earendil-works/pi-roam/v1/server/files";
 import { nearestDefaults } from "@earendil-works/pi-roam/v1/server/sessions";
-import { LspProviders, lspProvider } from "./contract.server.ts";
+import { LspProviders } from "./contract.server.ts";
 import { EditorFiles } from "./contract.ts";
 import { FileStore, projectFile, readSnapshot } from "./file-store.ts";
 import { LspManager } from "./lsp-manager.ts";
 import { completionsFor, definitionsFor, diagnosticsFor, documentPosition } from "./lsp-results.ts";
 import { forgeEditorPlugin } from "./plugin.ts";
-import { typescriptProviders } from "./typescript-server.ts";
 
 type EditorRuntime = { lsp: LspManager; files: FileStore };
 const Runtime = forgeEditorPlugin.registry<EditorRuntime, EditorRuntime | undefined>("runtime", { version: 1 });
@@ -35,17 +34,11 @@ export default defineFacet((host) => {
 	host.serve(Runtime, { compose: (table) => table[Symbol.iterator]().next().value?.value });
 	contribute(host, forgeEditorPlugin.id("manager"), (self) => {
 		const providers = self.registry(LspProviders);
-		const { dataDir } = self.registry(ServerRuntime).value;
-		const lifetime = new AbortController();
 		const lsp = new LspManager({ providers: () => Array.from(providers.value.values(), ({ value }) => value) });
-		for (const provider of typescriptProviders(dataDir, lifetime.signal)) lspProvider(self, provider);
 		self.on(providers, () => lsp.refreshProviders());
 		self.open(
 			async () => lsp,
-			async (manager) => {
-				lifetime.abort();
-				await manager.dispose();
-			},
+			(manager) => manager.dispose(),
 		);
 		self.contribute(Runtime, { lsp, files: new FileStore() });
 	});

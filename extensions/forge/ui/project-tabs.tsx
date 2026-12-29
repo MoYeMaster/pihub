@@ -5,9 +5,9 @@ import { MachineId } from "@earendil-works/pi-roam/v1/environments";
 import { Files, type FileContent } from "@earendil-works/pi-roam/v1/files";
 import { ChatBubbleIcon, CloseIcon, DescriptionIcon, ErrorLine, HostedView, TerminalIcon, plugin, slotOf, useAction, useComponent, useHeld, useHost, usePageSlot, useRegistry, useWorkspace } from "@earendil-works/pi-roam/v1/web";
 import { SessionFrame } from "@earendil-works/pi-roam/v1/web/coding";
-import { FilePane, TextFileEditor } from "@earendil-works/pi-roam/v1/web/files";
+import { FilePane, TextFileEditor, TextFileSaveTarget } from "@earendil-works/pi-roam/v1/web/files";
 import { CommandScopeProvider, useKeyedCommandScopes, useViewOrder } from "@earendil-works/pi-roam/v1/web/kit";
-import { PaneShown } from "@earendil-works/pi-roam/v1/web/layout";
+import { PaneShown, usePaneShown } from "@earendil-works/pi-roam/v1/web/layout";
 import { useMainConversation } from "@earendil-works/pi-roam/v1/web/sessions";
 import { SessionParts } from "@earendil-works/pi-roam/v1/web/transcript";
 import { createContext, useCallback, useEffect, useState } from "react";
@@ -174,8 +174,9 @@ export function isConversationTab(tab: ProjectTab | undefined) {
   return tab?.kind === "draft" || tab?.kind === "session";
 }
 
-export function ProjectTabPanels({ workspace, tabs, zone, hidden, viewTools }: {
-  workspace: WorkspaceId; tabs: ReturnType<typeof useProjectTabs>; zone: DockZone; hidden?: boolean; viewTools?: HTMLElement | null;
+export function ProjectTabPanels({ workspace, tabs, zone, hidden, viewTools, saveTarget }: {
+  workspace: WorkspaceId; tabs: ReturnType<typeof useProjectTabs>; zone: DockZone; hidden?: boolean;
+  viewTools?: HTMLElement | null; saveTarget?: HTMLElement | null;
 }) {
   const editor = useComponent(TextFileEditor);
   return tabs.tabs.filter((tab) => tab.id === tabs.active?.id || isConversationTab(tab) ||
@@ -186,10 +187,12 @@ export function ProjectTabPanels({ workspace, tabs, zone, hidden, viewTools }: {
       data-forge-menu-id={tab.id}
       data-forge-editor-place={workspace}
       key={tab.id} hidden={!shown} role="tabpanel" aria-label={tab.title}>
-      <PaneShown value={shown}><div className="forge-ui-pane-content">
-        <ProjectTabContent workspace={workspace} tab={tab} zone={zone} viewTools={viewTools} onPiece={(piece) => tabs.piece(tab.id, piece)}
-          onStarted={(session) => tabs.started(tab.id, session)} />
-      </div></PaneShown>
+      <PaneShown value={shown}><TextFileSaveTarget.Provider value={shown ? saveTarget ?? null : null}>
+        <div className="forge-ui-pane-content">
+          <ProjectTabContent workspace={workspace} tab={tab} zone={zone} viewTools={viewTools} onPiece={(piece) => tabs.piece(tab.id, piece)}
+            onStarted={(session) => tabs.started(tab.id, session)} />
+        </div>
+      </TextFileSaveTarget.Provider></PaneShown>
     </div>;
   });
 }
@@ -200,10 +203,13 @@ function ProjectTabContent({ workspace, tab, onPiece, onStarted, viewTools, zone
 }) {
   const git = useProjectGit();
   const editor = useComponent(TextFileEditor);
+  const shown = usePaneShown();
   if (tab.kind === "file") {
     const diff = tab.diff && git;
     return <>
-      {(!diff || editor) && <ProjectFile workspace={workspace} key={tab.id} tab={tab} hidden={!!diff} />}
+      {(!diff || editor) && <PaneShown value={shown && !diff}>
+        <ProjectFile workspace={workspace} key={tab.id} tab={tab} hidden={!!diff} />
+      </PaneShown>}
       {diff && <diff.Diff workspace={workspace} machine={tab.machine} path={tab.path} />}
     </>;
   }

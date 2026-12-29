@@ -153,6 +153,9 @@ export type TextFileEditorProps = FileEditorLocation & {
 /** Optional editor for the text viewer. With no contribution, the native preview is unchanged. */
 export const TextFileEditor = filesWeb.component<TextFileEditorProps>("text-file-editor");
 
+/** Optional host tab-bar mount for the active text editor's Save button. */
+export const TextFileSaveTarget = namedContext<HTMLElement | null>(filesPlugin.id("text-file-save-target"), null);
+
 /**
  * A way to show files, a choice in the File pane's viewers menu (`title`, "Page", "Picture") for the names whose
  * extension it lists (lower case, no dot): `viewer` names it, `<plugin>.<short>`. `holds` says what such files are:

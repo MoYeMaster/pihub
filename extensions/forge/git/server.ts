@@ -48,12 +48,8 @@ export default defineFacet((host) => {
 });
 
 async function track(session: SessionId, caller: Caller, connections: Parameters<typeof reachMachine>[1], event: ToolEvent, ctx: Ctx<PiRoamPrincipal>) {
-	const locate = await ctx.get(Locate, { ...NOT_ASKED, workspace: session });
-	const watch = await locate.located.watch(ctx);
-	const located = watch.value;
-	await watch.stop();
-	if (located.kind !== "ready") return false;
-	const workspace = located.path.findLast((row) => row.kind === Project.name)?.workspace ?? session;
+	const workspace = await trackingWorkspace(session, ctx);
+	if (!workspace) return false;
 	const { location } = await nearestDefaults(workspace, ctx);
 	if (location?.kind !== "folder" || location.location.machine !== event.at.machine) return false;
 	const { machine, folder } = location.location;
@@ -79,6 +75,15 @@ async function track(session: SessionId, caller: Caller, connections: Parameters
 	// The tracking dispatch returns before handling any of the ordinary Git operations.
 	const result = await execute(host.env, root.value, input, true, ctx, { tracking: { event, file } }) as { tracked: boolean };
 	return result.tracked;
+}
+
+async function trackingWorkspace(session: SessionId, ctx: Ctx<PiRoamPrincipal>) {
+	const locate = await ctx.get(Locate, { ...NOT_ASKED, workspace: session });
+	const watch = await locate.located.watch(ctx);
+	try {
+		const located = watch.value;
+		if (located.kind === "ready") return located.path.findLast((row) => row.kind === Project.name)?.workspace ?? session;
+	} finally { await watch.stop(); }
 }
 
 async function run(workspace: WorkspaceId, caller: Caller, connections: Parameters<typeof reachMachine>[1],
@@ -117,7 +122,11 @@ async function run(workspace: WorkspaceId, caller: Caller, connections: Paramete
 				let visible = sessions.get(session);
 				if (!visible) {
 					visible = things.answerOf({ workspace: session, thing: session, callerKey: callerKeyOf(caller) }, ctx)
-						.then((answer) => answer?.ticks.includes("present") ?? false);
+						.then(async (answer) => {
+							if (!answer?.ticks.includes("present")) return false;
+							return input.text !== "uncommitted" || input.op !== "dialogue-list" ||
+								await trackingWorkspace(session, ctx) === workspace;
+						});
 					sessions.set(session, visible);
 				}
 				return visible;

@@ -6,6 +6,7 @@ import { createMessageConnection, type MessageConnection } from "vscode-jsonrpc/
 import type {
 	CompletionItem,
 	CompletionList,
+	ConfigurationParams,
 	Definition,
 	DefinitionLink,
 	Diagnostic,
@@ -51,7 +52,7 @@ export class LspClient {
 	#version = 0;
 	#closing?: Promise<void>;
 
-	private constructor(transport: LspTransport, rootPath: string) {
+	private constructor(transport: LspTransport, rootPath: string, settings: LspLaunch["settings"]) {
 		this.#transport = transport;
 		this.#folder = { uri: pathToFileURL(rootPath).href, name: basename(rootPath) || rootPath };
 		const connection = createMessageConnection(transport.input, transport.output);
@@ -60,7 +61,11 @@ export class LspClient {
 		connection.onClose(() => this.#disconnect());
 		connection.onError(([error]) => this.#disconnect(error));
 		connection.onRequest("workspace/workspaceFolders", () => [this.#folder]);
-		connection.onRequest("workspace/configuration", ({ items }: { items: unknown[] }) => items.map(() => null));
+		connection.onRequest("workspace/configuration", ({ items }: ConfigurationParams) =>
+			items.map(({ section }) =>
+				section === undefined || !settings || !Object.hasOwn(settings, section) ? null : settings[section],
+			),
+		);
 		connection.onNotification("textDocument/publishDiagnostics", (params: PublishDiagnosticsParams) => {
 			const path = lspPathFromUri(params.uri);
 			if (path === null) return;
@@ -78,9 +83,9 @@ export class LspClient {
 		try {
 			signal.throwIfAborted();
 			transport.ended.throwIfAborted();
-			const client = new LspClient(transport, rootPath);
+			const client = new LspClient(transport, rootPath, launch.settings);
 			try {
-				await client.#initialize(launch.initializationOptions, signal);
+				await client.#initialize(launch, signal);
 				return client;
 			} catch (error) {
 				client.#disconnect(error);
@@ -167,7 +172,7 @@ export class LspClient {
 		return this.#closing;
 	}
 
-	async #initialize(initializationOptions: unknown, signal: AbortSignal): Promise<void> {
+	async #initialize({ initializationOptions, completionSnippets }: LspLaunch, signal: AbortSignal): Promise<void> {
 		const params: InitializeParams = {
 			processId: process.pid,
 			clientInfo: { name: "Forge Editor" },
@@ -177,7 +182,12 @@ export class LspClient {
 			capabilities: {
 				general: { positionEncodings: ["utf-16"] },
 				workspace: { configuration: true, workspaceFolders: true },
-				textDocument: { publishDiagnostics: { versionSupport: true }, definition: { linkSupport: true } },
+				textDocument: {
+					diagnostic: {},
+					publishDiagnostics: { versionSupport: true },
+					definition: { linkSupport: true },
+					completion: completionSnippets ? { completionItem: { snippetSupport: true } } : undefined,
+				},
 			},
 		};
 		const { capabilities } = await this.#request<InitializeResult>("initialize", params, signal, 30_000);

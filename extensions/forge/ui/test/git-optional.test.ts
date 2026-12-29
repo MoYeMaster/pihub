@@ -1,8 +1,8 @@
 // A full page proves the sidebar's native views and optional Git presentation across real plugin switches.
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { writeFile } from "node:fs/promises";
-import { join } from "node:path";
+import { cp, readFile, writeFile } from "node:fs/promises";
+import { basename, dirname, join } from "node:path";
 import { it, type TestContext } from "node:test";
 import { fileURLToPath } from "node:url";
 import { BACKGROUND_CONTEXT as context, type PluginName } from "@earendil-works/pi-roam/v1";
@@ -12,6 +12,7 @@ import { makeWorkspace, ServerCommands, ServerRuntime, Things } from "@earendil-
 import { BROWSER_SKIP, type Browser, DESKTOP, ids, openPage, owner, targetPath, type TestServer } from "@earendil-works/pi-roam/v1/testing";
 
 const ui = fileURLToPath(new URL("../", import.meta.url));
+const editorSuite = fileURLToPath(new URL("../../../", import.meta.url));
 const git = process.env.FORGE_GIT_TEST_PLUGIN;
 const explorer = process.env.FORGE_EXPLORER_TEST_PLUGIN;
 const createFile = 'button[aria-label="新建文件"]';
@@ -154,6 +155,30 @@ it("opens and refreshes a project file with no Git plugin", { skip: BROWSER_SKIP
 	assert.equal(await browser.evaluate(`document.querySelector(${JSON.stringify(badge)}) === null`), true);
 });
 
+it("puts Save before the project tabs and the code directly below them", { skip: BROWSER_SKIP, timeout: 35000 }, async (test) => {
+	const { browser, path, open, sample } = await projectPage(test, [editorSuite]);
+	await open(path);
+	await openFiles(browser);
+	await browser.click(row);
+	const save = '[data-zone="workspace"] .forge-ui-editor-save-slot button';
+	const code = `document.querySelector(${JSON.stringify(`${preview} [data-forge-editor]`)})?.shadowRoot?.querySelector('.cm-editor')`;
+	await browser.wait(`document.querySelector(${JSON.stringify(save)}) !== null && Boolean(${code})`);
+	assert.deepEqual(await browser.evaluate(`(() => {
+		const save = document.querySelector(${JSON.stringify(save)});
+		const bar = save.closest('.forge-ui-start-tabs');
+		const tab = bar.querySelector('[role="tab"][aria-selected="true"]');
+		const editor = ${code};
+		return [save.getBoundingClientRect().right <= tab.getBoundingClientRect().left,
+			Math.abs(tab.getBoundingClientRect().bottom - editor.getBoundingClientRect().top) < 1];
+	})()`), [true, true]);
+	await browser.evaluate(`(${code}).querySelector('.cm-content').focus()`);
+	await browser.call("Input.insertText", { text: "edited " });
+	await browser.wait(`!document.querySelector(${JSON.stringify(save)}).disabled`);
+	await browser.click(save);
+	await browser.wait(`document.querySelector(${JSON.stringify(save)}).disabled && !document.querySelector(${JSON.stringify(preview)}).querySelector('[data-forge-editor-dirty]')`);
+	assert.match(await readFile(sample, "utf8"), /edited /);
+});
+
 it("keeps file browsing but withdraws writes when Explorer is switched off", {
 	skip: BROWSER_SKIP || (!explorer && "set FORGE_EXPLORER_TEST_PLUGIN to a forge.explorer source directory"),
 	timeout: 25000,
@@ -209,7 +234,12 @@ async function projectPage(test: TestContext, otherPlugins: readonly string[]) {
 	});
 	const install = (await page.server.host.registry(ServerCommands, context)).value.get("plugin-install");
 	assert.ok(install);
-	for (const source of [ui, ...otherPlugins]) {
+	// The editor suite is a source rooted above Forge UI; Pi refuses an overlapping pair of sources.
+	const uiSource = otherPlugins.includes(editorSuite) ? join(dirname(page.server.home), "forge-ui-source") : ui;
+	if (uiSource !== ui) {
+		await cp(ui, uiSource, { recursive: true, filter: (path) => !["test", "node_modules"].includes(basename(path)) });
+	}
+	for (const source of [uiSource, ...otherPlugins]) {
 		const result = await install.run(context, { kind: "source", source, turnOn: [] });
 		assert.ok(result && typeof result === "object" && "kind" in result && result.kind === "installed", JSON.stringify(result));
 	}

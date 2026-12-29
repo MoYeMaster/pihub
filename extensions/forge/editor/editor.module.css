@@ -13,15 +13,32 @@
 	color: var(--semantic-color-text-primary);
 }
 
+.editor .panel {
+	padding-block-start: 0;
+}
+
 .panel[hidden] {
 	display: none;
 }
 
-.tabs {
+.header {
 	display: flex;
 	flex: none;
-	overflow-x: auto;
+	align-items: center;
+	min-width: 0;
 	border-bottom: 1px solid var(--semantic-color-border-edge);
+}
+
+.save {
+	flex: none;
+	white-space: nowrap;
+}
+
+.header .tabs {
+	display: flex;
+	min-width: 0;
+	overflow-x: auto;
+	border-block-end: 0;
 }
 
 .tab {
@@ -39,7 +56,7 @@
 	background-color: currentcolor;
 }
 
-.toolbar,
+.actions,
 .notice {
 	display: flex;
 	flex: none;
@@ -47,7 +64,7 @@
 	align-items: center;
 	gap: var(--semantic-dimension-space-gap-small);
 	padding: var(--semantic-dimension-space-gap-small);
-	border-bottom: 1px solid var(--semantic-color-border-edge);
+	border-top: 1px solid var(--semantic-color-border-edge);
 }
 
 .notice {

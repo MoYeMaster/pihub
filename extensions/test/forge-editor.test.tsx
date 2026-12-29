@@ -1,20 +1,113 @@
-// Browser coverage for CodeMirror history, tab navigation and file conflict choices.
-// roam-test: plugins extensions
-// roam-test: server extensions/test/forge-editor.node.ts
+// Browser coverage for editor layout, keyboard navigation, CodeMirror history and conflict choices.
+// roam-test: plugins ../../extensions
+// roam-test: server ../../extensions/test/forge-editor.node.ts
 
 import assert from "node:assert/strict";
 import { it } from "node:test";
 import { startCompletion } from "@codemirror/autocomplete";
 import { diagnosticCount } from "@codemirror/lint";
 import { EditorView } from "@codemirror/view";
+import { defineFacet } from "@earendil-works/pi-roam/v1";
 import { componentPage } from "@earendil-works/pi-roam/v1/testing/component";
+import { command } from "@earendil-works/pi-roam/v1/web";
 import { PaneShown } from "@earendil-works/pi-roam/v1/web/layout";
 import { waitFor } from "@testing-library/dom";
 import { ForgeEditor } from "../forge/editor/editor.tsx";
 import type { EditorClient, EditorFile } from "../forge/editor/editor-client.ts";
+import { GoToEditorDefinition, SaveEditorFile } from "../forge/editor/editor-commands.ts";
 
-it("keeps the first tab's undo and redo after following a definition", async () => {
+const commands = {
+	name: "editor-commands",
+	facet: defineFacet((_host, self) => {
+		command(self, SaveEditorFile);
+		command(self, GoToEditorDefinition);
+	}),
+};
+
+it("places Save left of its file tabs, with no space or actions above the code", async () => {
 	const page = await componentPage({ builtIns: ["things"] });
+	const client: EditorClient = {
+		read: async () => ({ kind: "file", revision: "one", text: "first()" }),
+		write: async () => ({ kind: "saved", revision: "two" }),
+	};
+	page.render(
+		<div style={{ height: "20rem" }}>
+			<ForgeEditor embedded client={client} openRequest={{ path: "/main.ts", id: 1 }} />
+		</div>,
+	);
+	const view = await viewOf("/main.ts");
+	const tabs = page.screen.getByRole("tablist", { name: "Editor files" });
+	const save = page.screen.getByRole("button", { name: "Save file" });
+	const editor = view.dom.getBoundingClientRect();
+	assert.ok(save.getBoundingClientRect().right <= tabs.getBoundingClientRect().left);
+	assert.equal(editor.top, tabs.parentElement?.getBoundingClientRect().bottom);
+	assert.ok(page.screen.getByRole("button", { name: "Undo" }).getBoundingClientRect().top >= editor.bottom);
+});
+
+it("moves Save into the host's tabs and saves the focused buffer with Mod+S", async () => {
+	const page = await componentPage({ builtIns: ["things"], facets: [commands] });
+	const writes: { text: string; revision: string | null }[] = [];
+	let file: EditorFile = { kind: "file", revision: "one", text: "base" };
+	const client: EditorClient = {
+		read: async () => file,
+		write: async (_path, text, revision) => {
+			writes.push({ text, revision });
+			file = { kind: "file", revision: "two", text };
+			return { kind: "saved", revision: "two" };
+		},
+	};
+	const target = document.body.appendChild(document.createElement("div"));
+	const render = (shown: boolean) =>
+		page.render(
+			<PaneShown value={shown}>
+				<ForgeEditor embedded client={client} saveTarget={target} openRequest={{ path: "/main.ts", id: 1 }} />
+			</PaneShown>,
+		);
+	render(true);
+	const view = await viewOf("/main.ts");
+	assert.ok(target.contains(page.screen.getByRole("button", { name: "Save file" })));
+	assert.equal(page.screen.queryByRole("tablist", { name: "Editor files" }), null);
+	view.dispatch({ changes: { from: 4, insert: "!" } });
+	view.focus();
+	const mod = /^(Mac|iPhone|iPad|iPod)/.test(navigator.platform) ? "Meta" : "Control";
+	await page.user.keyboard(`{${mod}>}s{/${mod}}`);
+	await waitFor(() => assert.deepEqual(writes, [{ text: "base!", revision: "one" }]));
+	render(false);
+	await waitFor(() => assert.equal(target.childElementCount, 0));
+});
+
+it("looks up the clicked identifier, not the previous caret, on Mod+click", async () => {
+	const page = await componentPage({ builtIns: ["things"] });
+	const offsets: number[] = [];
+	const client: EditorClient = {
+		read: async (path) => ({ kind: "file", revision: "one", text: path === "/main.ts" ? "abc()\ndef()" : "def()" }),
+		write: async () => ({ kind: "saved", revision: "two" }),
+		definition: async ({ offset }) => {
+			offsets.push(offset);
+			return { path: "/second.ts", line: 1, column: 1 };
+		},
+	};
+	page.render(
+		<div style={{ height: "20rem" }}>
+			<ForgeEditor client={client} openRequest={{ path: "/main.ts", id: 1 }} />
+		</div>,
+	);
+	const view = await viewOf("/main.ts");
+	const point = view.coordsAtPos(7);
+	assert.ok(point);
+	assert.equal(view.state.selection.main.head, 0);
+	const mod = /^(Mac|iPhone|iPad|iPod)/.test(navigator.platform) ? "Meta" : "Control";
+	await page.user.keyboard(`{${mod}>}`);
+	await page.user.mouse.move({ x: point.left, y: (point.top + point.bottom) / 2 });
+	await page.user.mouse.down();
+	await page.user.mouse.up();
+	await page.user.keyboard(`{/${mod}}`);
+	await viewOf("/second.ts");
+	assert.deepEqual(offsets, [7]);
+});
+
+it("keeps the first tab's undo and redo after following a definition with F12", async () => {
+	const page = await componentPage({ builtIns: ["things"], facets: [commands] });
 	const client: EditorClient = {
 		read: async (path) => ({
 			kind: "file",
@@ -24,11 +117,18 @@ it("keeps the first tab's undo and redo after following a definition", async () 
 		write: async () => ({ kind: "saved", revision: "two" }),
 		definition: async () => ({ path: "/second.ts", line: 2, column: 3 }),
 	};
-	page.render(<ForgeEditor embedded client={client} openRequest={{ path: "/main.ts", id: 1 }} />);
+	const target = document.body.appendChild(document.createElement("div"));
+	page.render(<ForgeEditor embedded client={client} saveTarget={target} openRequest={{ path: "/main.ts", id: 1 }} />);
 	const main = await viewOf("/main.ts");
+	assert.ok(target.contains(page.screen.getByRole("button", { name: "Save file" })));
 	main.dispatch({ changes: { from: 7, insert: ";" } });
-	await page.user.click(await page.screen.findByRole("button", { name: "Go to definition" }));
+	main.focus();
+	// The browser test's keyboard driver has no F12 entry.
+	main.contentDOM.dispatchEvent(
+		new KeyboardEvent("keydown", { key: "F12", code: "F12", bubbles: true, composed: true, cancelable: true }),
+	);
 	const second = await viewOf("/second.ts");
+	assert.equal(target.childElementCount, 0);
 	assert.equal(second.state.selection.main.head, second.state.doc.line(2).from + 2);
 	await page.user.click(await page.screen.findByRole("tab", { name: "main.ts, unsaved changes" }));
 	await page.user.click(await page.screen.findByRole("button", { name: "Undo" }));
@@ -122,14 +222,14 @@ it("stops watching a hidden pane without discarding its unsaved buffer", async (
 		);
 	render(true);
 	const view = await viewOf("/main.ts");
-	assert.equal(watching, true);
+	await waitFor(() => assert.equal(watching, true));
 	view.dispatch({ changes: { from: 4, insert: "!" } });
 	render(false);
 	await waitFor(() => assert.equal(watching, false));
 	assert.ok(document.querySelector("[data-forge-editor-dirty]"));
 	render(true);
 	assert.equal((await viewOf("/main.ts")).state.doc.toString(), "base!");
-	assert.equal(watching, true);
+	await waitFor(() => assert.equal(watching, true));
 	page.render(null);
 });
 

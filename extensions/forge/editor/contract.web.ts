@@ -25,13 +25,20 @@ export type EditorTokenRule = {
 	readonly next?: string;
 };
 
+export type EditorParser = "javascript" | "jsx" | "typescript" | "tsx" | "html" | "css" | "json" | "yaml";
+
 export type EditorLanguage = {
 	/** Lowercase suffixes without a dot, such as `gd`. */
 	readonly extensions: readonly string[];
-	readonly start: string;
-	/** First matching rule wins; unmatched characters advance without highlighting. */
-	readonly states: Readonly<Record<string, readonly EditorTokenRule[]>>;
-};
+} & (
+	| { readonly kind: "parser"; readonly parser: EditorParser }
+	| {
+			readonly kind: "stream";
+			readonly start: string;
+			/** First matching rule wins; unmatched characters advance without highlighting. */
+			readonly states: Readonly<Record<string, readonly EditorTokenRule[]>>;
+	  }
+);
 
 /** Registers syntax for file suffixes. For a shared suffix, the first contribution wins. */
 export const EditorLanguages = forgeEditorPlugin.registry<readonly EditorLanguage[], readonly EditorLanguage[]>(
@@ -41,6 +48,7 @@ export const EditorLanguages = forgeEditorPlugin.registry<readonly EditorLanguag
 
 /** Declares a language without bringing a CodeMirror dependency into the contributing plugin. */
 export function editorLanguage(language: EditorLanguage): EditorLanguage {
+	if (language.kind === "parser") return language;
 	if (!Object.hasOwn(language.states, language.start)) {
 		throw new Error(`forge.editor: unknown initial language state ${language.start}`);
 	}

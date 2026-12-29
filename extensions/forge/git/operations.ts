@@ -122,6 +122,7 @@ export async function execute(
 			await run(["init"]);
 			return { ok: true };
 		}
+		if (!write && op === "dialogue-list" && text === "uncommitted") return { results: [], pending: [] };
 		if (!write && (op === "status" || op === "project-status" || op === "snapshot")) return { root, empty: true };
 		throw Error("请先初始化仓库");
 	}
@@ -365,10 +366,26 @@ export async function execute(
 				record.reverts.hunks = [...new Set([...(record.reverts.hunks ?? []), id])];
 			}
 			if (op === "dialogue-list") {
+				const uncommitted = text === "uncommitted";
+				const dirty = uncommitted ? new Set(changes(await run([
+					"status", "--porcelain=v1", "--no-renames", "-uall", "-z", "--", scope,
+				])).map(({ file }) => file)) : undefined;
 				const records = [];
 				for (const record of Object.values(state.records)) {
-					if (record.scope === prefix && (!key || record.key.startsWith(key + ":")) && await canSeeDialogue(record.key))
-						records.push(record);
+					if (record.scope !== prefix || (key && !record.key.startsWith(key + ":")) || !await canSeeDialogue(record.key)) continue;
+					if (!dirty) { records.push(record); continue; }
+					if (!record.final || record.reverts?.all) continue;
+					let files = (record.files ?? []).filter((file) => dirty.has(file.path) && !record.reverts?.files?.includes(file.path));
+					if (files.length && head) {
+						// A file can be dirty again even though this turn's version was already committed.
+						const uncommittedFiles = [];
+						for (const file of files) {
+							if (await run(["diff", ...diffFlags, "--no-renames", "--name-only", "-z", head, record.final, "--", file.path]))
+								uncommittedFiles.push(file);
+						}
+						files = uncommittedFiles;
+					}
+					if (files.length) records.push({ ...record, files });
 				}
 				return {
 					results: records.filter((r) => r.final !== undefined).map(summary),
