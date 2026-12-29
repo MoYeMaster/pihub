@@ -1,7 +1,0 @@
-{
-	"name": "forge.runtime",
-	"title": "终端与进程",
-	"version": "0.2.0",
-	"description": "终端与进程 · Pi Roam",
-	"requires": ["pi.sessions", "pi.environments"]
-}

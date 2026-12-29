@@ -31,13 +31,17 @@ it("edits the rendered document and shares ordinary Markdown and undo across bot
 	await page.user.click(heading);
 	await page.user.keyboard("{End}!");
 	await page.screen.findByRole("heading", { name: "Heading!" });
-	await page.user.click(await page.screen.findByRole("button", { name: "Source" }));
+	openEditorMenu();
+	await page.user.click(await page.screen.findByRole("menuitem", { name: "Source" }));
 	assert.equal((await sourceView()).state.doc.toString(), edited.replaceAll("\r\n", "\n"));
-	await page.user.click(await page.screen.findByRole("button", { name: "Undo" }));
+	openEditorMenu();
+	await page.user.click(await page.screen.findByRole("menuitem", { name: "Undo" }));
 	assert.equal((await sourceView()).state.doc.toString(), initial.replaceAll("\r\n", "\n"));
-	await page.user.click(await page.screen.findByRole("button", { name: "Visual" }));
+	openEditorMenu();
+	await page.user.click(await page.screen.findByRole("menuitem", { name: "Visual" }));
 	await page.screen.findByRole("heading", { name: "Heading" });
-	await page.user.click(await page.screen.findByRole("button", { name: "Redo" }));
+	openEditorMenu();
+	await page.user.click(await page.screen.findByRole("menuitem", { name: "Redo" }));
 	await page.screen.findByRole("heading", { name: "Heading!" });
 	await page.user.click(await page.screen.findByRole("button", { name: "Save file" }));
 	await waitFor(() => assert.deepEqual(writes, [{ text: edited, revision: "one" }]));
@@ -47,7 +51,8 @@ it("edits the rendered document and shares ordinary Markdown and undo across bot
 		() => assert.equal(document.querySelector("[data-forge-editor-markdown] p strong")?.textContent, undefined),
 		{ timeout: 4_000 },
 	);
-	await page.user.click(await page.screen.findByRole("button", { name: "Source" }));
+	openEditorMenu();
+	await page.user.click(await page.screen.findByRole("menuitem", { name: "Source" }));
 	assert.equal((await sourceView()).state.doc.toString(), "# Heading!\n\nA bold and _italic_ paragraph.\n");
 	page.render(null);
 });
@@ -112,4 +117,19 @@ async function sourceView(): Promise<EditorView> {
 		assert.ok(view);
 		return view;
 	});
+}
+
+function openEditorMenu() {
+	const target = document.querySelector("[data-forge-context-trigger]:not([hidden] *)");
+	assert.ok(target);
+	const box = target.getBoundingClientRect();
+	target.dispatchEvent(
+		new MouseEvent("contextmenu", {
+			bubbles: true,
+			cancelable: true,
+			button: 2,
+			clientX: box.right - 4,
+			clientY: box.bottom - 4,
+		}),
+	);
 }

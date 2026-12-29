@@ -14,10 +14,14 @@ import { ConversationPicker } from "./chat-actions.tsx";
 import { type DockZone, visibleDockZone, useDockZoom } from "./dock-splitter.tsx";
 
 const runtimeKind = "forge.runtime.panel" as KindName;
+const explorerKind = "forge.explorer.panel" as KindName;
 const board: NewTabKind = { kind: BoardKind.name };
+const spaceKinds: readonly NewTabKind[] = [
+  { kind: "forge.space.board" as KindName }, { kind: "forge.space.canvas" as KindName },
+];
 // The legacy workbench's tool records are managed there, outside the project content list.
 const workbenchTools = new Set<string>([
-  "forge.explorer.panel", "forge.git.panel", "forge.sessions.panel",
+  explorerKind, "forge.git.panel", "forge.sessions.panel",
   "forge.shell.panel", "forge.usage.panel", runtimeKind,
 ]);
 const workbenchTemplates = new Set<string>(["forge.project.board", "forge.project.canvas"]);
@@ -50,6 +54,8 @@ export function useNewTabs(workspace?: WorkspaceId, zone?: DockZone, showMainCha
   const iconOf = useKindIcon();
   const hasTabView = useProjectContentKind();
   const hasHostedView = useTabViewKind();
+  const canOpenTab = useCallback((kind: KindName) =>
+    kind !== explorerKind && (zone ? hasHostedView : hasTabView)(kind), [zone, hasHostedView, hasTabView]);
   const hasRuntimeTab = useRegistry(ThingPages)?.has(runtimeKind);
   const registered = useRegistry(NewTabKinds) ?? [];
   const [zoom] = useDockZoom(workspace);
@@ -66,13 +72,14 @@ export function useNewTabs(workspace?: WorkspaceId, zone?: DockZone, showMainCha
   useEffect(() => {
     if (!newRow) return;
     setAddedThing(undefined);
-    if ((zone ? hasHostedView : hasTabView)(newRow.kind)) {
+    if (canOpenTab(newRow.kind)) {
       projectTabs.open({ kind: "thing", id: `thing:${newRow.thing}`, thing: newRow.thing, title: newRow.name, piece: [] });
     }
-  }, [newRow, zone, hasHostedView, hasTabView, projectTabs]);
+  }, [newRow, canOpenTab, projectTabs]);
   const runtimePanel = rows.find(({ kind, from, letIn }) => kind === runtimeKind && from === null && letIn);
   const makes = facts?.makes ?? [];
   const kinds = [registered.find(({ kind }) => kind === BoardKind.name) ?? board,
+    ...spaceKinds.filter(({ kind }) => !registered.some((entry) => entry.kind === kind)),
     ...registered.filter(({ kind }) => kind !== BoardKind.name)];
   const entries = [];
   const startSession = (place = workspace) => {
@@ -105,8 +112,8 @@ export function useNewTabs(workspace?: WorkspaceId, zone?: DockZone, showMainCha
     });
   }
   const opened = rows.filter(({ kind, from, letIn, hidden }) =>
-    from === null && letIn && !hidden && (zone ? hasHostedView : hasTabView)(kind));
-  const quick = entries.filter(({ id }) => id === "session" || id === BoardKind.name);
+    from === null && letIn && !hidden && canOpenTab(kind));
+  const quick = entries.filter(({ id }) => id === "session" || id === BoardKind.name || spaceKinds.some(({ kind }) => kind === id));
   const more = workspace && makes.length > 0 ? {
     id: "more", title: "更多条目", Icon: MoreHorizIcon, run: () => setAdding({ workspace }),
   } : undefined;

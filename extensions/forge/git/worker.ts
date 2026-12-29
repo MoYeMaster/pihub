@@ -1,5 +1,5 @@
 // Observe native Roam tool and run boundaries, including nested code-mode calls and interrupted runs.
-import { type Context, contribute, defineFacet, reportError } from "@earendil-works/pi-roam/v1";
+import { type Context, contribute, defineFacet, reportError, withAbortSignal } from "@earendil-works/pi-roam/v1";
 import { conversationKey, type Location, saidParts } from "@earendil-works/pi-roam/v1/harness";
 import { chord, defineExtension, GenerationTask, hook, LiveDoc, ToolTask } from "@earendil-works/pi-roam/v1/worker";
 import { HarnessPlugins, SessionHarness } from "@earendil-works/pi-roam/v1/worker/harness";
@@ -15,7 +15,8 @@ export default defineFacet((host) => {
 		self.contribute(HarnessPlugins, [defineExtension({
 			name: app.id("tracking"),
 			hooks: [hook(ToolTask, {
-				async beforeTool(call, api, context) {
+				async beforeTool(call, api, parent) {
+					const context = withAbortSignal(AbortSignal.timeout(6_000), parent);
 					const args = call.arguments;
 					const file = call.name === "write" || call.name === "edit" ? args.path
 						: call.name === "bash" || call.name === "powershell" ? "" : undefined;
@@ -52,7 +53,7 @@ export default defineFacet((host) => {
 						locations.set(`${at.machine}:${at.folder}`, at);
 					} catch (error) {
 						// A throwing beforeTool hook would block the coding tool itself.
-						if (!context.abortSignal?.aborted) reportError("Forge Git: capture tool baseline", error, context);
+						if (!parent.abortSignal?.aborted) reportError("Forge Git: capture tool baseline", error, parent);
 					}
 				},
 				async afterTool(_call, result, api, context) {
@@ -81,6 +82,13 @@ export default defineFacet((host) => {
 	});
 });
 
-function record(event: ToolEvent, context: Context): Promise<boolean> {
-	return chord(async (ctx) => (await ctx.get(DialogueTracking, {})).record(event, ctx), context);
+async function record(event: ToolEvent, context: Context): Promise<boolean> {
+	try {
+		const bounded = withAbortSignal(AbortSignal.timeout(event.kind === "end" ? 15_000 : 6_000), context);
+		return await chord(async (ctx) => (await ctx.get(DialogueTracking, {})).record(event, ctx), bounded);
+	} catch (error) {
+		// Tracking is observational; a Git failure must not change the tool's outcome.
+		if (!context.abortSignal?.aborted) reportError(`Forge Git: ${event.kind}`, error, context);
+		return false;
+	}
 }

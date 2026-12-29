@@ -76,7 +76,8 @@ export class ToolChanges {
 	}
 }
 
-function sameBlob(a: Blob, b: Blob) {
+/** Compares file versions, including a path absent from both trees. */
+export function sameBlob(a: Blob, b: Blob) {
 	return a.mode === b.mode && (a.mode === "000000" || a.oid === b.oid);
 }
 

@@ -122,6 +122,158 @@ it("keeps fullscreen state after closing all tabs", { skip: BROWSER_SKIP, timeou
 	await browser.wait(`document.querySelector('.forge-ui-start-dock[data-zoom="session"]') !== null`);
 });
 
+it("places the tab strip directly below the title bar", { skip: BROWSER_SKIP, timeout: 20000 }, async (test) => {
+	const { browser, path, open } = await projectPage(test, []);
+	await open(path);
+	const gap = await browser.evaluate<number>(`(() => { const title = document.querySelector('[data-title-bar]').getBoundingClientRect(); const screen = document.querySelector('[data-coding-start], [data-coding-project]').getBoundingClientRect(); return Math.round(screen.top - title.bottom); })()`);
+	assert.equal(gap, 0);
+});
+
+it("drags items and groups freely in the project items tree", { skip: BROWSER_SKIP, timeout: 30000 }, async (test) => {
+	const { browser, server, as, project, path, open } = await projectPage(test, []);
+	await server.host.root(async (ctx) => {
+		const things = await ctx.get(Things, {});
+		for (const name of ["Alpha item", "Beta item"]) {
+			await makeWorkspace(things, SessionWorkspace, {
+				workspace: project, name, input: {}, by: { kind: "person", person: as.person },
+			}, ctx);
+		}
+	}, context);
+	await open(path);
+	for (const name of ["Group A", "Group B"]) {
+		await browser.click('button[aria-label="新建组"]');
+		await browser.type('.forge-ui-inline-name input', name);
+		await browser.enter();
+		await browser.wait(`[...document.querySelectorAll('.forge-ui-rail-folder-line button span')].some((item) => item.textContent === ${JSON.stringify(name)})`);
+	}
+	await browser.wait(`[...document.querySelectorAll('a[data-coding-row]')].filter((item) => /Alpha item|Beta item/.test(item.textContent)).length === 2`);
+	const keyOf = async (name: string) => browser.evaluate<string>(`[...document.querySelectorAll('[data-forge-rail-node]')].find((item) => item.textContent.includes(${JSON.stringify(name)})).dataset.forgeRailNode`);
+	const beta = await keyOf("Beta item");
+	const groupA = await keyOf("Group A");
+	const groupB = await keyOf("Group B");
+	const node = (key: string) => `document.querySelector('[data-forge-rail-node=${JSON.stringify(key)}]')`;
+	const drag = (from: string, to: string, ratio: number) => browser.evaluate(`(() => {
+		const source = ${node(from)};
+		const target = ${node(to)};
+		const box = target.getBoundingClientRect();
+		const data = new DataTransfer();
+		const point = { bubbles: true, cancelable: true, clientX: box.left + box.width / 2, clientY: box.top + box.height * ${ratio}, dataTransfer: data };
+		source.dispatchEvent(new DragEvent('dragstart', point));
+		target.dispatchEvent(new DragEvent('dragover', point));
+		target.dispatchEvent(new DragEvent('drop', point));
+		source.dispatchEvent(new DragEvent('dragend', point));
+		return true;
+	})()`);
+	await drag(beta, groupB, 0.9);
+	await browser.wait(`${node(beta)}.getBoundingClientRect().top > ${node(groupB)}.getBoundingClientRect().top`);
+	await drag(beta, groupA, 0.1);
+	await browser.wait(`${node(beta)}.getBoundingClientRect().top < ${node(groupA)}.getBoundingClientRect().top`);
+	await drag(groupB, groupA, 0.5);
+	await browser.wait(`${node(groupA)}.closest('[data-forge-rail-folder]').contains(${node(groupB)}.closest('[data-forge-rail-folder]'))`);
+	await drag(groupB, groupA, 0.1);
+	await browser.wait(`(() => { const a = ${node(groupA)}.closest('[data-forge-rail-folder]'); const b = ${node(groupB)}.closest('[data-forge-rail-folder]'); return !a.contains(b) && b.getBoundingClientRect().top < a.getBoundingClientRect().top; })()`);
+});
+
+it("organizes project items as a freely nested tree", { skip: BROWSER_SKIP, timeout: 30000 }, async (test) => {
+	const { browser, server, as, project, path, open } = await projectPage(test, []);
+	await server.host.root(async (ctx) => {
+		const things = await ctx.get(Things, {});
+		for (const name of ["Alpha item", "Beta item", "Gamma item", "Delta item"]) {
+			await makeWorkspace(things, SessionWorkspace, {
+				workspace: project, name, input: {}, by: { kind: "person", person: as.person },
+			}, ctx);
+		}
+	}, context);
+	await open(path);
+	await browser.wait(`[...document.querySelectorAll('a[data-coding-row]')].filter((item) => /Alpha item|Beta item|Gamma item|Delta item/.test(item.textContent)).length === 4`);
+	const keyOf = async (name: string) => browser.evaluate<string>(`[...document.querySelectorAll('[data-forge-rail-node]')].find((item) => item.textContent.includes(${JSON.stringify(name)})).dataset.forgeRailNode`);
+	const alpha = await keyOf("Alpha item");
+	const beta = await keyOf("Beta item");
+	const gamma = await keyOf("Gamma item");
+	const delta = await keyOf("Delta item");
+	const quote = (value: string) => JSON.stringify(value);
+	const line = (key: string) => `document.querySelector('[data-forge-rail-node=${quote(key)}]')`;
+	const box = (key: string) => `${line(key)}.closest('.forge-ui-rail-item')`;
+	const item = (key: string) => `[data-forge-rail-item-node=${quote(key)}]`;
+	let dragged = alpha;
+	const dragStart = async (key: string) => {
+		dragged = key;
+		await browser.evaluate(`(() => {
+			const source = ${line(key)};
+			source.dispatchEvent(new DragEvent('dragstart', { bubbles: true, cancelable: true, dataTransfer: new DataTransfer() }));
+			return true;
+		})()`);
+	};
+	const dragOver = (key: string, ratio: number, target = line(key)) => browser.evaluate(`(() => {
+		const target = ${target};
+		const bounds = target.getBoundingClientRect();
+		target.dispatchEvent(new DragEvent('dragover', { bubbles: true, cancelable: true,
+			clientX: bounds.left + bounds.width / 2, clientY: bounds.top + bounds.height * ${ratio}, dataTransfer: new DataTransfer() }));
+		return true;
+	})()`);
+	const dragDrop = (key: string, ratio: number, target = line(key)) => browser.evaluate(`(() => {
+		const target = ${target};
+		const bounds = target.getBoundingClientRect();
+		const point = { bubbles: true, cancelable: true, clientX: bounds.left + bounds.width / 2,
+			clientY: bounds.top + bounds.height * ${ratio}, dataTransfer: new DataTransfer() };
+		target.dispatchEvent(new DragEvent('drop', point));
+		const source = ${line(dragged)};
+		source.dispatchEvent(new DragEvent('dragend', point));
+		return true;
+	})()`);
+	const drag = async (from: string, to: string, ratio: number) => {
+		await dragStart(from);
+		await dragOver(to, ratio);
+		await dragDrop(to, ratio);
+	};
+	const dragToRoot = async (from: string) => {
+		await dragStart(from);
+		await browser.evaluate(`(() => {
+			const source = ${line(from)};
+			const root = document.querySelector('[data-forge-rail-container="root"]');
+			const bounds = root.getBoundingClientRect();
+			const point = { bubbles: true, cancelable: true, clientX: bounds.left + 8, clientY: bounds.bottom - 2, dataTransfer: new DataTransfer() };
+			root.dispatchEvent(new DragEvent('dragover', point));
+			root.dispatchEvent(new DragEvent('drop', point));
+			source.dispatchEvent(new DragEvent('dragend', point));
+			return true;
+		})()`);
+	};
+
+	await dragStart(beta);
+	await dragOver(alpha, 0.1);
+	await browser.wait(`${line(alpha)}.dataset.forgeDrop === "before" && getComputedStyle(${line(alpha)}).boxShadow !== "none"`);
+	await dragOver(alpha, 0.5);
+	await browser.wait(`${line(alpha)}.dataset.forgeDrop === "inside" && getComputedStyle(${line(alpha)}).backgroundColor !== "rgba(0, 0, 0, 0)"`);
+	await dragDrop(alpha, 0.5);
+	await browser.wait(`${box(alpha)}.contains(${line(beta)}) && ${line(alpha)}.querySelector('.forge-ui-rail-item-toggle').getAttribute('aria-expanded') === 'true'`);
+
+	await drag(gamma, alpha, 0.5);
+	await browser.wait(`${box(alpha)}.contains(${line(gamma)})`);
+	await drag(gamma, beta, 0.1);
+	await browser.wait(`(() => { const a = ${box(alpha)}; const b = ${line(beta)}; const g = ${line(gamma)}; return a.contains(g) && g.getBoundingClientRect().top < b.getBoundingClientRect().top; })()`);
+
+	await drag(beta, gamma, 0.5);
+	await browser.wait(`${box(gamma)}.contains(${line(beta)}) && ${box(alpha)}.contains(${box(gamma)})`);
+	await dragStart(alpha);
+	await dragOver(beta, 0.5);
+	await browser.wait(`${line(beta)}.dataset.forgeDrop === undefined`);
+	await dragDrop(beta, 0.5);
+	await browser.wait(`!${box(beta)}.contains(${line(alpha)}) && ${box(gamma)}.contains(${line(beta)})`);
+
+	await drag(alpha, delta, 0.5);
+	await browser.wait(`${box(delta)}.contains(${box(alpha)}) && ${box(alpha)}.contains(${box(gamma)}) && ${box(gamma)}.contains(${box(beta)})`);
+	await dragToRoot(alpha);
+	await browser.wait(`(() => { const root = document.querySelector('[data-forge-rail-container="root"]'); const a = ${box(alpha)}; return root.contains(a) && ![...root.querySelectorAll('.forge-ui-rail-item')].some((item) => item !== a && item.contains(a)) && ${box(alpha)}.contains(${box(gamma)}) && ${box(gamma)}.contains(${box(beta)}); })()`);
+
+	await browser.click(`${item(alpha)} .forge-ui-rail-item-line > .forge-ui-rail-item-toggle`);
+	await browser.wait(`document.querySelector('[data-forge-rail-container=${quote(alpha)}]').hidden && ${line(alpha)}.querySelector('.forge-ui-rail-item-toggle').getAttribute('aria-expanded') === 'false'`);
+	await browser.reload();
+	await browser.wait(`${box(alpha)}.contains(${box(gamma)}) && ${box(gamma)}.contains(${box(beta)}) && document.querySelector('[data-forge-rail-container=${quote(alpha)}]').hidden`);
+	await browser.click(`${item(alpha)} .forge-ui-rail-item-line > .forge-ui-rail-item-toggle`);
+	await browser.wait(`!document.querySelector('[data-forge-rail-container=${quote(alpha)}]').hidden`);
+});
+
 it("remembers a fullscreen tab after reloading", { skip: BROWSER_SKIP, timeout: 20000 }, async (test) => {
 	const { browser, path, open } = await projectPage(test, []);
 	await open(path);
@@ -142,6 +294,20 @@ it("opens file links in the visible fullscreen tab zone", { skip: BROWSER_SKIP, 
 	assert.equal(await browser.evaluate(`document.querySelector('[data-zone="workspace"] [data-forge-project-tab="file"]') === null`), true);
 });
 
+it("reveals an existing file tab instead of duplicating it in the fullscreen zone", { skip: BROWSER_SKIP, timeout: 20000 }, async (test) => {
+	const { browser, path, open } = await projectPage(test, []);
+	await open(path);
+	await openFiles(browser);
+	await browser.click(row);
+	const tab = '.forge-ui-tab button[role="tab"]';
+	await browser.wait(`document.querySelector('[data-zone="workspace"] ${tab}[aria-selected="true"]')?.textContent === "sample.txt"`);
+	await browser.click('[data-zone="session"] button[aria-label="全屏该标签页"]');
+	await browser.wait(`document.querySelector('.forge-ui-start-dock[data-zoom="session"]') !== null`);
+	await browser.click(row);
+	await browser.wait(`document.querySelector('.forge-ui-start-dock[data-zoom="workspace"]') !== null`);
+	assert.equal(await browser.evaluate(`[...document.querySelectorAll('${tab}')].filter((button) => button.textContent === "sample.txt").length`), 1);
+});
+
 it("opens and refreshes a project file with no Git plugin", { skip: BROWSER_SKIP, timeout: 20000 }, async (test) => {
 	const { browser, path, open, sample } = await projectPage(test, []);
 	await open(path);
@@ -155,20 +321,20 @@ it("opens and refreshes a project file with no Git plugin", { skip: BROWSER_SKIP
 	assert.equal(await browser.evaluate(`document.querySelector(${JSON.stringify(badge)}) === null`), true);
 });
 
-it("puts Save before the project tabs and the code directly below them", { skip: BROWSER_SKIP, timeout: 35000 }, async (test) => {
+it("puts Save beside the tools after the project tabs and the editor directly below them", { skip: BROWSER_SKIP, timeout: 35000 }, async (test) => {
 	const { browser, path, open, sample } = await projectPage(test, [editorSuite]);
 	await open(path);
 	await openFiles(browser);
 	await browser.click(row);
-	const save = '[data-zone="workspace"] .forge-ui-editor-save-slot button';
+	const save = '[data-zone="workspace"] .forge-ui-editor-save-slot button:has(svg):not([aria-haspopup])';
 	const code = `document.querySelector(${JSON.stringify(`${preview} [data-forge-editor]`)})?.shadowRoot?.querySelector('.cm-editor')`;
 	await browser.wait(`document.querySelector(${JSON.stringify(save)}) !== null && Boolean(${code})`);
 	assert.deepEqual(await browser.evaluate(`(() => {
 		const save = document.querySelector(${JSON.stringify(save)});
 		const bar = save.closest('.forge-ui-start-tabs');
 		const tab = bar.querySelector('[role="tab"][aria-selected="true"]');
-		const editor = ${code};
-		return [save.getBoundingClientRect().right <= tab.getBoundingClientRect().left,
+		const editor = ${code}.getRootNode().host.parentElement.querySelector("[data-forge-editor-breadcrumb]");
+		return [save.closest(".forge-ui-tab-toolbar") !== null && save.getBoundingClientRect().left >= tab.getBoundingClientRect().right,
 			Math.abs(tab.getBoundingClientRect().bottom - editor.getBoundingClientRect().top) < 1];
 	})()`), [true, true]);
 	await browser.evaluate(`(${code}).querySelector('.cm-content').focus()`);

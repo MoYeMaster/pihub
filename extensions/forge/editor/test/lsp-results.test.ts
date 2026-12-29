@@ -2,7 +2,17 @@
 
 import assert from "node:assert/strict";
 import { it } from "node:test";
-import { completionsFor } from "../lsp-results.ts";
+import { completionsFor, hoverText } from "../lsp-results.ts";
+
+it("converts legacy and modern hover content to bounded display text", () => {
+	assert.equal(
+		hoverText({ contents: [{ language: "typescript", value: "const a: number" }, "Documentation"] }),
+		"```\nconst a: number\n```\n\nDocumentation",
+	);
+	assert.equal(hoverText({ contents: { kind: "markdown", value: "# Title" } }), "# Title");
+	assert.equal(hoverText({ contents: " " }), null);
+	assert.equal(hoverText({ contents: "x".repeat(17000) })?.length, 16000);
+});
 
 it("inserts defaults from numbered snippets without inserting the snippet notation", () => {
 	assert.deepEqual(

@@ -5,6 +5,7 @@ Forge 在 Pi Roam 与 pi-coding-agent 的现有运行时上维护扩展，不另
 | 范围 | 插件 |
 | --- | --- |
 | 本轮维护 | `ui`、`git`、`usage`、`sessions`；按需安装，不互相强制启用 |
+| 可视化项目内容 | `space`，独立安装；启用 `ui` 后接入项目内容树和标签页。见 [Forge Space](space/README.md)。 |
 | 暂不继续开发 | `explorer`、`project`、`runtime`、`shell`；保留迁移状态，不纳入本轮验收或默认安装。没有 `explorer` 时，UI 的文件列表、刷新和预览仍可用；侧栏自定义文件变更入口不启用。 |
 
 ## 开发与启用

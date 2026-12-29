@@ -9,7 +9,7 @@ import { toolbar } from "@milkdown/crepe/feature/toolbar";
 import { editorViewOptionsCtx, remarkCtx } from "@milkdown/kit/core";
 import { historyKeymap, historyProviderPlugin } from "@milkdown/kit/plugin/history";
 import { setMarkdown } from "@milkdown/kit/utils";
-import { useLayoutEffect, useRef } from "react";
+import { useLayoutEffect, useMemo, useRef } from "react";
 import type { FileBuffer } from "./file-buffer.ts";
 import "@milkdown/crepe/theme/common/prosemirror.css";
 import "@milkdown/crepe/theme/common/reset.css";
@@ -25,24 +25,49 @@ export function isMarkdownPath(path: string): boolean {
 	return /\.md$/i.test(path);
 }
 
-/** Keeps a Crepe view of the current buffer; the buffer still owns history, saves and disk revisions. */
+/** The Markdown source and the owner of edits made by the visual view. */
+export type MarkdownBinding = {
+	readonly label: string;
+	readonly read: () => Text | undefined;
+	readonly subscribe: (listener: (doc: Text) => void) => () => void;
+	readonly edit: (expected: Text, markdown: string) => void;
+	readonly history?: Pick<FileBuffer, "undo" | "redo">;
+};
+
+/** Keeps a Crepe view of an existing file buffer. */
 export function MarkdownSurface({ buffer, onFallback }: { buffer: FileBuffer; onFallback: () => void }) {
+	const binding = useMemo<MarkdownBinding>(
+		() => ({
+			label: buffer.path,
+			read: () => buffer.state?.doc,
+			subscribe: (listen) => buffer.subscribeDocument(listen),
+			edit: (expected, markdown) => buffer.editMarkdown(expected, markdown),
+			history: { undo: () => buffer.undo(), redo: () => buffer.redo() },
+		}),
+		[buffer],
+	);
+	return <VisualMarkdown binding={binding} onFallback={onFallback} />;
+}
+
+/** Edits a Markdown binding with Crepe, falling back if its source cannot be represented faithfully. */
+export function VisualMarkdown({ binding, onFallback }: { binding: MarkdownBinding; onFallback: () => void }) {
 	const root = useRef<HTMLDivElement>(null);
 	useLayoutEffect(() => {
 		const parent = root.current;
-		if (parent) return mountMarkdown(parent, buffer, onFallback);
-	}, [buffer, onFallback]);
+		if (parent) return mountMarkdown(parent, binding, onFallback);
+	}, [binding, onFallback]);
 	return <div data-forge-editor-visual="" ref={root} />;
 }
 
-function mountMarkdown(parent: HTMLElement, buffer: FileBuffer, onFallback: () => void): () => void {
+function mountMarkdown(parent: HTMLElement, binding: MarkdownBinding, onFallback: () => void): () => void {
 	// Create detached so no initial content shows before the source has passed the fallback check.
 	const holder = parent.ownerDocument.createElement("div");
-	const crepe = markdownEditor(holder, buffer);
+	const crepe = markdownEditor(holder, binding.label, binding.history);
 	let disposed = false;
 	let failed = false;
 	let syncing = false;
 	let source: Text | undefined;
+	let shown: string | undefined;
 	let unsubscribe: (() => void) | undefined;
 	const fallback = () => {
 		if (disposed || failed) return;
@@ -54,8 +79,12 @@ function mountMarkdown(parent: HTMLElement, buffer: FileBuffer, onFallback: () =
 		if (syncing || failed) return;
 		syncing = true;
 		try {
-			if (loadMarkdown(crepe, doc.toString())) source = doc;
-			else fallback();
+			const markdown = doc.toString();
+			// Acknowledgements and folds can rename the source without changing its visible text.
+			if (shown === markdown || loadMarkdown(crepe, markdown)) {
+				shown = markdown;
+				source = doc;
+			} else fallback();
 		} catch {
 			fallback();
 		} finally {
@@ -68,8 +97,16 @@ function mountMarkdown(parent: HTMLElement, buffer: FileBuffer, onFallback: () =
 			syncing = true;
 			try {
 				// Commit synchronously so Save or a switch to source always sees the latest edit.
-				buffer.editMarkdown(source, crepe.getMarkdown());
-				source = buffer.state?.doc;
+				const markdown = crepe.getMarkdown();
+				shown = markdown;
+				binding.edit(source, markdown);
+				source = binding.read();
+				if (source && source.toString() !== markdown) {
+					queueMicrotask(() => {
+						const latest = binding.read();
+						if (!disposed && latest) show(latest);
+					});
+				}
 			} catch {
 				fallback();
 			} finally {
@@ -77,14 +114,18 @@ function mountMarkdown(parent: HTMLElement, buffer: FileBuffer, onFallback: () =
 			}
 		}),
 	);
-	const created = crepe.editor.remove(historyProviderPlugin).then(() => {
+	const ready = binding.history ? crepe.editor.remove(historyProviderPlugin) : Promise.resolve();
+	const created = ready.then(() => {
 		if (!disposed) return crepe.create();
 	});
 	void created.then(() => {
-		if (disposed || !buffer.state) return;
-		show(buffer.state.doc);
+		const doc = binding.read();
+		if (disposed || !doc) return;
+		show(doc);
 		if (failed) return;
-		unsubscribe = buffer.subscribeDocument(show);
+		unsubscribe = binding.subscribe((doc) => {
+			if (doc !== source) show(doc);
+		});
 		holder.dataset.forgeEditorMarkdown = "";
 		parent.append(holder);
 	}, fallback);
@@ -97,34 +138,35 @@ function mountMarkdown(parent: HTMLElement, buffer: FileBuffer, onFallback: () =
 	};
 }
 
-function markdownEditor(root: HTMLElement, buffer: FileBuffer): CrepeBuilder {
+function markdownEditor(root: HTMLElement, label: string, history: MarkdownBinding["history"]): CrepeBuilder {
 	// The top-level Crepe entry loads all features, including Mermaid's unsupported dynamic imports.
-	const crepe = new CrepeBuilder({ root, preserveSource: true, ariaLabel: buffer.path, tabIndent: false })
+	const crepe = new CrepeBuilder({ root, preserveSource: true, ariaLabel: label, tabIndent: false })
 		.addFeature(linkTooltip)
 		.addFeature(listItem)
 		.addFeature(table)
 		.addFeature(toolbar);
-	crepe.editor.config((ctx) => {
-		ctx.update(historyKeymap.key, (keys) => ({
-			...keys,
-			Undo: { ...keys.Undo, command: () => () => buffer.undo() },
-			Redo: { ...keys.Redo, command: () => () => buffer.redo() },
-		}));
-		ctx.update(editorViewOptionsCtx, (props) => ({
-			...props,
-			handleDOMEvents: {
-				...props.handleDOMEvents,
-				// The on-screen keyboard can send history requests without firing a shortcut.
-				beforeinput: (_view, event) => {
-					if (event.inputType !== "historyUndo" && event.inputType !== "historyRedo") return false;
-					event.preventDefault();
-					if (event.inputType === "historyUndo") buffer.undo();
-					else buffer.redo();
-					return true;
+	if (history)
+		crepe.editor.config((ctx) => {
+			ctx.update(historyKeymap.key, (keys) => ({
+				...keys,
+				Undo: { ...keys.Undo, command: () => () => history.undo() },
+				Redo: { ...keys.Redo, command: () => () => history.redo() },
+			}));
+			ctx.update(editorViewOptionsCtx, (props) => ({
+				...props,
+				handleDOMEvents: {
+					...props.handleDOMEvents,
+					// The on-screen keyboard can send history requests without firing a shortcut.
+					beforeinput: (_view, event) => {
+						if (event.inputType !== "historyUndo" && event.inputType !== "historyRedo") return false;
+						event.preventDefault();
+						if (event.inputType === "historyUndo") history.undo();
+						else history.redo();
+						return true;
+					},
 				},
-			},
-		}));
-	});
+			}));
+		});
 	return crepe;
 }
 

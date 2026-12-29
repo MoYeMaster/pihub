@@ -24,7 +24,7 @@ import { RailShortcuts } from "./rail-shortcuts.tsx";
 import { RailNew, useNewTabs, useProjectContentKind } from "./rail-new.tsx";
 import { rowReference, useAddToChatOption } from "./sidebar-chat.tsx";
 import { CurrentProject, useOpenProjectSessionTab, useProjectTabs } from "./project-tabs.tsx";
-import { canCategorize, FolderEditor, type FolderEdit, RailProjectItems, useRailFolders } from "./rail-folders.tsx";
+import { canCategorize, FolderEditor, type FolderEdit, RailProjectItems, railItemKey, useRailFolders } from "./rail-folders.tsx";
 import { RailSplit } from "./rail-split.tsx";
 import { useProjectSidebarTools } from "./sidebar-sections.tsx";
 import { openInbox, openLayoutSettings, openSettings } from "./settings-window.tsx";
@@ -221,7 +221,7 @@ export function ProjectRail({ model }: { model: RailModel }) {
         const region = target ? sidebarRegion(target) : { area: "project", id: row.workspace, name: row.name, workspace: at };
         if (canCategorize(row, at, hasTabView)) items.push({
           id: "forge.ui.move-to-folder", kind: "run", title: settingsTitle.message("moveToFolder"), icon: FolderOpenIcon,
-          danger: false, run: async () => editFolder({ kind: "move", row }),
+          danger: false, run: async () => editFolder({ kind: "move", item: railItemKey(row), name: row.name }),
         });
         if (target) for (const { id, title, icon, appliesTo, run } of menuActions ?? []) {
           if (appliesTo(target)) items.push({ id, title, icon, danger: false, kind: "run", run: async () => run(target) });

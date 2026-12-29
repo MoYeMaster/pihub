@@ -3,9 +3,8 @@
 import { lstat, realpath } from "node:fs/promises";
 import { dirname, isAbsolute, join, relative, sep } from "node:path";
 import type { LspProvider } from "../../forge/editor/contract.server.ts";
-import { launchGodot } from "./godot-launch.ts";
 
-export function godotProvider(executable?: () => string | undefined): LspProvider {
+export function godotProvider(): LspProvider {
 	return {
 		languageId: "gdscript",
 		extensions: [".gd"],
@@ -18,7 +17,7 @@ export function godotProvider(executable?: () => string | undefined): LspProvide
 			while (isWithin(workspace, rootPath)) {
 				signal.throwIfAborted();
 				const projectFile = await lstat(join(rootPath, "project.godot")).catch(absent);
-				if (projectFile?.isFile()) return { rootPath, launch: (signal) => launchGodot(signal, executable?.()) };
+				if (projectFile?.isFile()) return { rootPath, launch: () => ({ transport: "tcp", port: 6005 }) };
 				if (!relative(workspace, rootPath)) break;
 				rootPath = dirname(rootPath);
 			}

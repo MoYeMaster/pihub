@@ -1,5 +1,5 @@
 import type { WorkspaceId } from "@earendil-works/pi-roam/v1";
-import { usePageSlot } from "@earendil-works/pi-roam/v1/web";
+import { slotOf, type useHost, usePageSlot } from "@earendil-works/pi-roam/v1/web";
 import { type CSSProperties, type PointerEvent, useRef, useState } from "react";
 import { DOCK_WIDTH_MAX, DOCK_WIDTH_MIN, ui, useSaveLayoutSettings } from "./settings.tsx";
 
@@ -17,6 +17,10 @@ const DockZoomSlot = ui.pageSlot<DockZoom | null>("dock-zoom", {
 
 export function useDockZoom(workspace?: WorkspaceId) {
   return usePageSlot(DockZoomSlot, workspace ?? "default");
+}
+
+export function dockZoomOf(host: ReturnType<typeof useHost>, workspace?: WorkspaceId) {
+  return slotOf(host, DockZoomSlot, workspace ?? "default");
 }
 
 /** Open a new tab in the fullscreen zone when its preferred zone is hidden. */

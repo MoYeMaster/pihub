@@ -3,9 +3,11 @@
 import { defineFacet, Translations } from "@earendil-works/pi-roam/v1";
 import { Components, command, componentOf, useAction, useHeld } from "@earendil-works/pi-roam/v1/web";
 import { TextFileEditor, type TextFileEditorProps, TextFileSaveTarget } from "@earendil-works/pi-roam/v1/web/files";
+import { DocumentMarkdownEditor } from "@earendil-works/pi-roam/v1/web/markdown-documents";
 import { useContext, useEffect, useMemo, useState } from "react";
 import { EditorFiles } from "./contract.ts";
 import { EditorLanguages } from "./contract.web.ts";
+import { DocumentEditor } from "./document-editor.tsx";
 import { ForgeEditor } from "./editor.tsx";
 import type { EditorClient } from "./editor-client.ts";
 import { GoToEditorDefinition, SaveEditorFile } from "./editor-commands.ts";
@@ -13,7 +15,10 @@ import { messages } from "./messages.ts";
 
 export default defineFacet((host, self) => {
 	host.serve(EditorLanguages, { compose: (table) => Array.from(table).flatMap(({ value }) => value) });
-	self.contribute(Components, [componentOf(TextFileEditor, OpenEditor)]);
+	self.contribute(Components, [
+		componentOf(TextFileEditor, OpenEditor),
+		componentOf(DocumentMarkdownEditor, DocumentEditor),
+	]);
 	self.contribute(Translations, messages.translations);
 	command(self, SaveEditorFile);
 	command(self, GoToEditorDefinition);
@@ -48,6 +53,7 @@ function OpenEditor({ workspace, machine, path, line, fallback, onKeepMounted }:
 						})),
 				};
 			},
+			hover: (query) => result(overlap((ctx) => plain.hover(query, ctx))),
 			definition: async (query) => (await result(overlap((ctx) => plain.definition(query, ctx))))[0] ?? null,
 		};
 	}, [plain, overlap]);

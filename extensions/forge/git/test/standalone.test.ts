@@ -5,7 +5,8 @@ import { readFile, watch, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { it } from "node:test";
 import { fileURLToPath } from "node:url";
-import { BACKGROUND_CONTEXT as context, until, withTicks } from "@earendil-works/pi-roam/v1";
+import type { FauxResponseFactory } from "@earendil-works/pi-ai";
+import { BACKGROUND_CONTEXT as context, awaitWithContext, until, withAbortSignal, withTicks } from "@earendil-works/pi-roam/v1";
 import { Project } from "@earendil-works/pi-roam/v1/coding";
 import { makeThing, makeWorkspace, OneThing, Things } from "@earendil-works/pi-roam/v1/server";
 import { nearestDefaults } from "@earendil-works/pi-roam/v1/server/sessions";
@@ -55,7 +56,7 @@ it("serves native Git things and ProjectGit without Forge UI", async (test) => {
 
 it("records native writes from a session worker after an answer or a stop, without a browser", async (test) => {
 	const plugin = fileURLToPath(new URL("../", import.meta.url));
-	const server = await testServer({ plugins: [plugin, TEST_MODEL_PROVIDER], leaveOut: ["git", "ssh"] }, context);
+	let server = await testServer({ plugins: [plugin, TEST_MODEL_PROVIDER], leaveOut: ["git", "ssh"] }, context);
 	let harness: Awaited<ReturnType<typeof testHarness>> | undefined;
 	test.after(async () => {
 		try { await harness?.close(context); } finally { await server.close(context); }
@@ -78,7 +79,7 @@ it("records native writes from a session worker after an answer or a stop, witho
 	}, context);
 	execFileSync("git", ["init", "--quiet"], { cwd: location.folder });
 	const builtIn = (name: string) => fileURLToPath(new URL(`../../../../apps/roam/plugins/${name}/`, import.meta.url));
-	harness = await testHarness(server, { plugins: [plugin, builtIn("tools"), builtIn("environments")], location }, context);
+	harness = await testHarness(server, { plugins: [plugin, builtIn("tools"), builtIn("environments"), builtIn("subagents")], location, settings: "agent thing" }, context);
 	const metadata = join(location.folder, ".git", "forge-ui-dialogues.json");
 	const saved = () => {
 		const changes = watch(join(location.folder, ".git"), { signal: AbortSignal.timeout(15_000) });
@@ -93,7 +94,20 @@ it("records native writes from a session worker after an answer or a stop, witho
 		fauxAssistantMessage([fauxToolCall("write", { path: "native.txt", content: "native write\n" })], { stopReason: "toolUse" }),
 		fauxAssistantMessage([fauxText("done")]),
 	]);
-	assert.equal((await harness.ask("Track a native write", context)).status, "done");
+	const client = await server.client(person, context);
+	await client.root(async (ctx) => {
+		const git = await ctx.get(ProjectGit, { workspace: harness!.workspace, ...location });
+		const list = { op: "dialogue-list", path: "", text: "", version: "" };
+		assert.deepEqual(JSON.parse(await git.query(list, ctx)).results, []);
+		const changed = Promise.withResolvers<boolean>();
+		const bounded = withAbortSignal(AbortSignal.timeout(15_000), ctx);
+		const sub = await git.changed.on(({ value }) => changed.resolve(value), bounded);
+		try {
+			assert.equal((await harness!.ask("Track a native write", context)).status, "done");
+			assert.equal(await awaitWithContext(changed.promise, bounded), true);
+			assert.equal(JSON.parse(await git.query(list, ctx)).results[0]?.title, "Track a native write");
+		} finally { sub.stop(); }
+	}, context);
 	assert.deepEqual(harness.results().map(({ tool, isError }) => [tool, isError]), [["write", false]]);
 	await firstSave;
 	const summaries = async () => {
@@ -123,7 +137,6 @@ it("records native writes from a session worker after an answer or a stop, witho
 	await secondSave;
 	const expected = [["Track a native write", 1], ["Track an interrupted run", 1]];
 	assert.deepEqual(await summaries(), expected);
-	const client = await server.client(person, context);
 	const visible = await client.root(async (ctx) => {
 		const git = await ctx.get(ProjectGit, { workspace: harness!.workspace, ...location });
 		const list = JSON.parse(await git.query({ op: "dialogue-list", path: "", text: "", version: "" }, ctx)) as {
@@ -133,5 +146,61 @@ it("records native writes from a session worker after an answer or a stop, witho
 	}, context);
 	assert.deepEqual(visible, expected);
 	assert.deepEqual(harness.errors, []);
+	assert.deepEqual(server.errors, []);
+
+	const workspace = harness.workspace;
+	await client.root(async (ctx) => {
+		const git = await ctx.get(ProjectGit, { workspace, ...location });
+		const list = { op: "dialogue-list", path: "", text: "", version: "" };
+		await git.query(list, ctx);
+		const savedBoth = Promise.withResolvers<void>();
+		const bounded = withAbortSignal(AbortSignal.timeout(20_000), ctx);
+		let notifications = 0;
+		const sub = await git.changed.on(() => { if (++notifications === 2) savedBoth.resolve(); }, bounded);
+		const respond: FauxResponseFactory = (request) => {
+			const last = request.messages.at(-1);
+			const content = last?.content;
+			const text = typeof content === "string" ? content : content?.flatMap((part) => part.type === "text" ? [part.text] : []).join(" ");
+			if (last?.role === "user" && text?.includes("Write a child file")) return fauxAssistantMessage([
+				fauxToolCall("write", { path: "child.txt", content: "child write\n" }),
+			], { stopReason: "toolUse" });
+			if (last?.role === "user" && text?.includes("Write and delegate")) return fauxAssistantMessage([
+				fauxToolCall("write", { path: "parent.txt", content: "parent write\n" }),
+				fauxToolCall("codemode", { code: 'return await tools.pi__subagents__tools__spawn({ name: "helper", task: "Write a child file", wait: true });' }),
+			], { stopReason: "toolUse" });
+			return fauxAssistantMessage([fauxText("done")]);
+		};
+		harness!.respond(Array.from({ length: 12 }, () => respond));
+		try {
+			assert.equal((await harness!.ask("Write and delegate", bounded)).status, "done");
+			const tool = harness!.results().find(({ tool }) => tool === "codemode");
+			assert.ok(tool && !tool.isError, JSON.stringify(harness!.results()));
+			await awaitWithContext(savedBoth.promise, bounded);
+			const { results } = JSON.parse(await git.query(list, ctx)) as { results: { key: string; files: { name: string }[] }[] };
+			const main = results.find((record) => record.files.some(({ name }) => name === "parent.txt"));
+			const child = results.find((record) => record.files.some(({ name }) => name === "child.txt"));
+			assert.deepEqual(main?.files.map(({ name }) => name), ["parent.txt"]);
+			assert.deepEqual(child?.files.map(({ name }) => name), ["child.txt"]);
+			assert.notEqual(main!.key.split(":")[1], child!.key.split(":")[1]);
+		} finally { sub.stop(); }
+	}, context);
+	await harness.close(context);
+	harness = undefined;
+	execFileSync("git", ["gc", "--prune=now"], { cwd: location.folder });
+	server = await server.restart(context);
+	const reopened = await server.client(person, context);
+	await reopened.root(async (ctx) => {
+		const git = await ctx.get(ProjectGit, { workspace, ...location });
+		const list = JSON.parse(await git.query({ op: "dialogue-list", path: "", text: "", version: "" }, ctx)) as {
+			results: { key: string; title: string }[];
+		};
+		const record = list.results.find(({ title }) => title === "Track a native write");
+		assert.ok(record);
+		const patch = JSON.parse(await git.query({ op: "dialogue-patch", path: record.key, text: "native.txt", version: "" }, ctx)) as {
+			kind: string; output: string;
+		};
+		assert.equal(patch.kind, "ready");
+		assert.match(patch.output, /\+native write/);
+	}, context);
 	assert.deepEqual(server.errors, []);
 });

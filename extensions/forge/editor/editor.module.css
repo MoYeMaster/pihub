@@ -1,5 +1,6 @@
 .editor,
 .panel,
+.editArea,
 .surface {
 	display: flex;
 	flex: 1;
@@ -29,9 +30,11 @@
 	border-bottom: 1px solid var(--semantic-color-border-edge);
 }
 
-.save {
+.tools {
+	display: inline-flex;
+	align-items: center;
 	flex: none;
-	white-space: nowrap;
+	margin-inline-start: auto;
 }
 
 .header .tabs {
@@ -56,7 +59,6 @@
 	background-color: currentcolor;
 }
 
-.actions,
 .notice {
 	display: flex;
 	flex: none;
@@ -69,6 +71,54 @@
 
 .notice {
 	color: var(--semantic-color-text-secondary);
+}
+
+.documentEditor {
+	display: flex;
+	flex-direction: column;
+	flex: 1;
+	min-height: inherit;
+	min-width: 0;
+}
+
+.documentTools {
+	display: flex;
+	justify-content: flex-end;
+}
+
+.documentSource {
+	flex: 1;
+	min-height: 0;
+}
+
+.breadcrumb {
+	display: flex;
+	align-items: center;
+	flex: none;
+	gap: 5px;
+	min-width: 0;
+	overflow: hidden;
+	padding-inline: 8px;
+	color: var(--semantic-color-text-secondary);
+	font:
+		var(--semantic-typography-ui-tertiary-font-size) / var(--semantic-typography-ui-tertiary-line-height)
+		var(--semantic-typography-ui-tertiary-font-family);
+}
+
+.breadcrumb > span {
+	white-space: nowrap;
+	min-width: 0;
+	overflow: hidden;
+	text-overflow: ellipsis;
+}
+
+.breadcrumb > span + span::before {
+	content: "›";
+	padding-inline-end: 5px;
+}
+
+.breadcrumb > span:last-child {
+	color: var(--semantic-color-text-primary);
 }
 
 .code {

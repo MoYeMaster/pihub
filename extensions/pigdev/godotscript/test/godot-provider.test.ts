@@ -22,14 +22,17 @@ async function script(path: string) {
 
 const signal = new AbortController().signal;
 
-test("uses the nearest Godot project without starting an editor", async (t) => {
+test("uses the nearest Godot project and connects to the existing server on port 6005", async (t) => {
 	const { root, cleanup } = await fixture();
 	t.after(cleanup);
 	const project = join(root, "nested");
 	const path = await script(join(project, "scripts", "node.gd"));
 	await writeFile(join(root, "project.godot"), "config_version=5\n");
 	await writeFile(join(project, "project.godot"), "config_version=5\n");
-	assert.equal((await godotProvider.resolve({ workspacePath: root, path }, signal))?.rootPath, project);
+	const resolved = await godotProvider.resolve({ workspacePath: root, path }, signal);
+	assert.ok(resolved);
+	assert.equal(resolved.rootPath, project);
+	assert.deepEqual(await resolved.launch(signal), { transport: "tcp", port: 6005 });
 });
 
 test("does not use a project above the workspace", async (t) => {

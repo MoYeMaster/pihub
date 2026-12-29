@@ -199,7 +199,6 @@ function SessionDock(props: PaneLayoutProps & { session?: WorkspaceId }) {
             }}>
             {group.length === 0 && projectTabs.tabs.length === 0 &&
               <span className="forge-ui-zone-label">{zone === LEFT ? "会话" : "工作区"}</span>}
-            <span className="forge-ui-editor-save-slot" ref={zone === LEFT ? setLeftSaveTarget : setRightSaveTarget} />
             <TabStrip label={zone === LEFT ? "会话区" : "工作区"}>
               {group.map((item) => {
                 const { pane, title: originalTitle, icon: Icon = paneIcon(item), closable } = item;
@@ -281,6 +280,7 @@ function SessionDock(props: PaneLayoutProps & { session?: WorkspaceId }) {
                   run: () => move(active.pane, otherZone),
                 } : undefined}
                 onClose={active.pane === TRANSCRIPT ? closeChat : active.closable ? () => onClose([active.pane]) : undefined}>
+                <span className="forge-ui-editor-save-slot" ref={zone === LEFT ? setLeftSaveTarget : setRightSaveTarget} />
                 {isSubagentPane(active.pane) && <DockButton label="返回主对话" icon={ArrowBackIcon} onClick={() => {
                   reopenChat();
                   onClose([active.pane]);
@@ -295,6 +295,7 @@ function SessionDock(props: PaneLayoutProps & { session?: WorkspaceId }) {
             {projectTabs.active && <TabToolbar zoomed={fullscreen === zone}
               onZoom={() => setZoom(fullscreen === zone ? undefined : zone)}
               onClose={() => { if (projectTabs.active) projectTabs.close(projectTabs.active.id); }}>
+                <span className="forge-ui-editor-save-slot" ref={zone === LEFT ? setLeftSaveTarget : setRightSaveTarget} />
                 {project && projectTabs.active.kind === "file" && <ProjectFileActions workspace={project} tab={projectTabs.active}
                   toggle={() => { if (projectTabs.active) projectTabs.toggleDiff(projectTabs.active.id); }} />}
                 {isConversationTab(projectTabs.active) && <ChatActions place={project ?? undefined}

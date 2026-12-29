@@ -8,6 +8,7 @@ import type {
 	Definition,
 	DefinitionLink,
 	Diagnostic,
+	Hover,
 	Position,
 } from "vscode-languageserver-protocol";
 import { LspClient } from "./lsp-client.ts";
@@ -108,6 +109,11 @@ export class LspManager {
 	/** Synchronizes and requests completion without another call changing this URI in between. */
 	completion(input: LspPosition): Promise<CompletionList | CompletionItem[] | null> {
 		return this.#use(input, null, (client, uri) => client.completion(uri, input.position));
+	}
+
+	/** Synchronizes and requests symbol information without another call changing the document. */
+	hover(input: LspPosition): Promise<Hover | null> {
+		return this.#use(input, null, (client, uri) => client.hover(uri, input.position));
 	}
 
 	/** Synchronizes and requests definitions without another call changing this URI in between. */

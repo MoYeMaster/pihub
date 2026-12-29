@@ -4,6 +4,8 @@
 		"../../apps/roam/src/api/v1/web/css.d.ts",
 		"ui/**/*.ts",
 		"ui/**/*.tsx",
+		"space/**/*.ts",
+		"space/**/*.tsx",
 		"git/**/*.ts",
 		"git/**/*.tsx",
 		"usage/**/*.ts",

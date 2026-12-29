@@ -1,13 +1,15 @@
 import { Tooltip } from "@earendil-works/elanor-react";
-import { type SessionId, pathBelow } from "@earendil-works/pi-roam/v1";
+import { type SessionId, pathBelow, withAbortSignal } from "@earendil-works/pi-roam/v1";
 import { type ConversationKey, INPUT_ENTRY, inputAuthor, saidParts } from "@earendil-works/pi-roam/v1/harness";
 import { AgentConversation, ChatEntry, ROOT_MAIN } from "@earendil-works/pi-roam/v1/sessions";
 import type { MachineId } from "@earendil-works/pi-roam/v1/environments";
-import { type AssistantMessage, type ConversationView, type EntryRecord, CheckIcon, ErrorLine, KeyboardArrowDownIcon, Menu, RefreshIcon, createPortal, plugin, useAction, useHeld, usePageSlot, useWorkspace } from "@earendil-works/pi-roam/v1/web";
+import { type AssistantMessage, type ConversationView, type EntryRecord, type LiveState, CheckIcon, ErrorLine, KeyboardArrowDownIcon, Menu, RefreshIcon, createPortal, plugin, useAction, useEvents, useHeld, usePageSlot, useWorkspace } from "@earendil-works/pi-roam/v1/web";
 import { useMainConversation } from "@earendil-works/pi-roam/v1/web/sessions";
 import { useNearestDefaults } from "@earendil-works/pi-roam/v1/web/sessions";
 import { type ReactElement, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ProjectGit } from "./contract.ts";
+import { dialogueAnchor, dialogueAnchorEntries } from "./dialogue-anchor.ts";
+import { type DialogueRead, readDialogue, useDialogueQuery } from "./dialogue-query.ts";
 import type { GitDiff, ProjectFileTarget, ProjectScope, SidebarProps } from "./ui-contract.ts";
 import "./dock.css";
 import { GitSidebarPanel } from "./sidebar.tsx";
@@ -48,7 +50,7 @@ function useGit(workspace: ProjectScope["workspace"], location?: Location) {
 	const call: Call = useCallback(async (op, path = "", text = "", version = "", mutate = false) => {
 		if (!plain) return;
 		const input = { op, path, text, version };
-		const result = mutate ? await run((ctx) => plain.apply(input, ctx)) : await overlap((ctx) => plain.query(input, ctx));
+		const result = mutate ? await run((ctx) => plain.apply(input, ctx)) : await overlap((ctx) => plain.query(input, withAbortSignal(AbortSignal.timeout(22_000), ctx)));
 		if (result.kind !== "done") return;
 		if (mutate) change((n) => n + 1);
 		return JSON.parse(result.value);
@@ -56,11 +58,13 @@ function useGit(workspace: ProjectScope["workspace"], location?: Location) {
 	const talk: Call = useCallback(async (op, path = "", text = "", version = "", mutate = false) => {
 		if (!plain) return;
 		const input = { op, path, text, version };
-		const result = await overlap((ctx) => mutate ? plain.apply(input, ctx) : plain.query(input, ctx));
+		const result = await overlap((ctx) => mutate ? plain.apply(input, ctx) : plain.query(input, withAbortSignal(AbortSignal.timeout(22_000), ctx)));
 		if (result.kind === "done") return JSON.parse(result.value);
 	}, [plain, overlap]);
 	const bump = useCallback(() => change((n) => n + 1), [change]);
-	return { call, talk, bump, pending, error, held, revision, ready: !!plain };
+	const read: DialogueRead = useCallback((input, signal) =>
+		plain ? readDialogue(plain.query, overlap, input, signal) : Promise.resolve({ kind: "failed", error: "无法连接项目 Git。" }), [plain, overlap]);
+	return { call, talk, read: plain ? read : undefined, changed: plain?.changed, bump, pending, error, held, revision, ready: !!plain };
 }
 
 export function Watch({ workspace }: ProjectScope) {
@@ -88,7 +92,6 @@ export function Watch({ workspace }: ProjectScope) {
 		document.addEventListener("visibilitychange", refresh);
 		return () => {
 			dead = true;
-			clearInterval(timer);
 			document.removeEventListener("visibilitychange", refresh);
 		};
 	}, [call, ready, revision, machine, folder, save]);
@@ -324,7 +327,7 @@ function useChangeTargets(root: HTMLElement, conversation: ConversationKey) {
 				if (answer && anchor?.startsWith("entry:"))
 					add(Number(anchor.slice("entry:".length)) as EntryRecord["id"], answer, 3);
 				const direct = /^(?:stop|fail|th):(\d+)$/.exec(key);
-				if (direct) add(Number(direct[1]) as EntryRecord["id"], row, 2);
+				if (direct) add(Number(direct[1]) as EntryRecord["id"], row, key.startsWith("th:") ? 2 : 4);
 				if (anchor?.startsWith("run:t:")) {
 					const time = Number(anchor.slice("run:t:".length));
 					if (Number.isFinite(time)) runs.push({ time, element: row });
@@ -341,8 +344,10 @@ function useChangeTargets(root: HTMLElement, conversation: ConversationKey) {
 				return sameEntries && sameRuns && sameRows ? previous : { entries, runs, rows };
 			});
 		};
-		const observer = new MutationObserver(collect);
-		observer.observe(root, { childList: true, subtree: true, attributes: true, attributeFilter: ["data-scroll-anchor", "data-row-key", "data-transcript-answer"] });
+		const observer = new MutationObserver((changes) => {
+			if (touchesRows(changes, "[data-row-key], [data-transcript-answer], [data-transcript]")) collect();
+		});
+		observer.observe(root, { childList: true, subtree: true, attributes: true, attributeFilter: ["data-scroll-anchor", "data-row-key", "data-transcript-answer", "data-transcript"] });
 		collect();
 		return () => observer.disconnect();
 	}, [root, conversation]);
@@ -442,6 +447,12 @@ function ChangesCard({ summary, openTab, onRevertAll, onRevertFile, pending }: {
 	</div>;
 }
 
+function touchesRows(changes: readonly MutationRecord[], selector: string) {
+	return changes.some((change) => change.type === "attributes" ||
+		[...change.addedNodes, ...change.removedNodes].some((node) =>
+			node instanceof Element && (node.matches(selector) || node.querySelector(selector) !== null)));
+}
+
 function useTranscriptConversations(root: HTMLElement) {
 	const [conversations, setConversations] = useState<ConversationKey[]>([]);
 	useEffect(() => {
@@ -452,7 +463,9 @@ function useTranscriptConversations(root: HTMLElement) {
 			setConversations((previous) => previous.length === next.length && previous.every((value, i) => value === next[i])
 				? previous : next);
 		};
-		const observer = new MutationObserver(collect);
+		const observer = new MutationObserver((changes) => {
+			if (touchesRows(changes, "[data-transcript]")) collect();
+		});
 		observer.observe(root, { childList: true, subtree: true, attributes: true, attributeFilter: ["data-transcript"] });
 		collect();
 		return () => observer.disconnect();
@@ -472,7 +485,9 @@ function TrackedChanges({ root, session, workspace, open, conversation }: { root
 	workspace: ProjectScope["workspace"]; conversation: ConversationKey;
 	open: (target: { record: string; file?: string; title?: string }) => void }) {
 	const { location } = useLocation(workspace);
-	const { talk, ready, bump, revision, pending: busy } = useGit(workspace, location);
+	const { talk, ready, changed, bump, revision, pending: busy } = useGit(workspace, location);
+	const [trackingRevision, refreshTracking] = useState(0);
+	useEvents(changed, () => refreshTracking((value) => value + 1));
 	const [reverting, setReverting] = useState<string>();
 	async function revertFromChat(op: string, key: string, text: string, question: string) {
 		if (busy || reverting || !window.confirm(question)) return;
@@ -489,6 +504,8 @@ function TrackedChanges({ root, session, workspace, open, conversation }: { root
 	const hold = useHeld(AgentConversation, { session, conversation }, ["view"] as const);
 	const view = hold.kind === "ready" ? hold.held.data.view as ConversationView | null : undefined;
 	const entries = view?.entries;
+	const running = (view?.docs["pi.live"] as LiveState | undefined)?.run !== undefined;
+	const anchorEntries = useMemo(() => dialogueAnchorEntries(entries ?? []), [entries]);
 	const [results, setResults] = useState<Record<string, DialogueSummary>>({});
 	const keyOf = useCallback((turn: EntryRecord["id"]) => `${identity}:${turn}`, [identity]);
 	useEffect(() => {
@@ -507,14 +524,12 @@ function TrackedChanges({ root, session, workspace, open, conversation }: { root
 			} finally { active = false; }
 		};
 		void refresh();
-		const timer = setInterval(() => void refresh(), 4000);
 		document.addEventListener("visibilitychange", refresh);
 		return () => {
 			live = false;
-			clearInterval(timer);
 			document.removeEventListener("visibilitychange", refresh);
 		};
-	}, [ready, revision, identity, talk]);
+	}, [ready, revision, identity, talk, trackingRevision, running]);
 	const turn = useMemo(() => {
 		const pairs = new Map<EntryRecord["id"], EntryRecord["id"]>();
 		const unpaired: EntryRecord["id"][] = [];
@@ -556,7 +571,7 @@ function TrackedChanges({ root, session, workspace, open, conversation }: { root
 		return turn.unpaired.flatMap((prompt) => {
 			const key = keyOf(prompt);
 			const summary = results[key];
-			if (!summary?.files.length) return [];
+			if (!summary?.files.length || summary.last !== undefined) return [];
 			const next = promptIds.find((id) => id > prompt);
 			let element: HTMLElement | undefined;
 			if (next === undefined) element = previousRow(targets.rows.length);
@@ -571,8 +586,10 @@ function TrackedChanges({ root, session, workspace, open, conversation }: { root
 	const seen = new Set<string>();
 	for (const summary of Object.values(results)) {
 		if (!summary.files.length || summary.last === undefined) continue;
+		const first = Number(summary.key.slice(identity.length + 1));
 		const element = assistantTargets.find((target) => target.id === summary.last)?.element
-			?? targets.rows.find((row) => row.anchor === `entry:${summary.last}`)?.element;
+			?? targets.rows.find((row) => row.anchor === `entry:${summary.last}`)?.element
+			?? dialogueAnchor(targets.rows, anchorEntries, first, summary.last)?.element;
 		if (!element) continue;
 		seen.add(summary.key);
 		cards.push({ key: summary.key, element, id: `dialogue-files:${summary.key}`, summary });
@@ -581,13 +598,13 @@ function TrackedChanges({ root, session, workspace, open, conversation }: { root
 		const prompt = turn.pairs.get(id);
 		const key = prompt === undefined ? undefined : keyOf(prompt);
 		const summary = key ? results[key] : undefined;
-		if (!key || !summary || !summary.files.length || seen.has(key)) continue;
+		if (!key || !summary || summary.last !== undefined || !summary.files.length || seen.has(key)) continue;
 		seen.add(key);
 		cards.push({ key, element, id: `dialogue-files:${key}`, summary });
 	}
 	const pairedPrompts = new Set([...turn.pairs.values(), ...turn.unpaired]);
 	const orphans = Object.entries(results).flatMap(([key, summary]) => {
-		if (!summary.files.length || pairedPrompts.has(Number(key.slice(identity.length + 1)) as EntryRecord["id"]) || seen.has(key)) return [];
+		if (summary.last !== undefined || !summary.files.length || pairedPrompts.has(Number(key.slice(identity.length + 1)) as EntryRecord["id"]) || seen.has(key)) return [];
 		return [[key, summary] as const];
 	}).sort(([left], [right]) => Number(left.slice(identity.length + 1)) - Number(right.slice(identity.length + 1)));
 	const unmatched = assistantTargets.filter(({ id }) => !turn.pairs.has(id)).sort((left, right) => left.id - right.id);
@@ -617,27 +634,18 @@ function TrackedChanges({ root, session, workspace, open, conversation }: { root
 export function ConversationDiff({ workspace, record, file }: { workspace: ProjectScope["workspace"]; record: string; file?: string }) {
 	const { location } = useLocation(workspace);
 	const git = useGit(workspace, location);
-	const [output, setOutput] = useState<string>();
-	const [reverts, setReverts] = useState<DialogueReverts>({});
 	const [working, setWorking] = useState(false);
 	const [refresh, reload] = useState(0);
-	useEffect(() => {
-		if (!git.ready || !location) return;
-		let live = true;
-		void git.talk("dialogue-diff", record, file ?? "").then((data) => {
-			if (!live || !data) return;
-			setOutput(data.output);
-			setReverts(data.reverts ?? {});
-		});
-		return () => { live = false; };
-	}, [git.talk, git.ready, location, record, file, refresh]);
+	const version = refresh + git.revision;
+	const { state, reload: reloadInfo } = useDialogueQuery<DialogueManifest>(git.read, "dialogue-info", record, "", version);
+	const reverts = state.kind === "ready" ? state.reverts : {};
 	const busy = working || !!git.pending;
 	async function revert(op: string, text: string, question: string) {
 		if (busy || !window.confirm(question)) return;
 		setWorking(true);
 		try {
 			const data = await git.talk(op, record, text, "", true);
-			if (data?.key) { setReverts(data.reverts ?? {}); git.bump(); }
+			if (data?.key) git.bump();
 		} finally { setWorking(false); }
 	}
 	const revertFile = (path: string) => void revert("dialogue-revert-file", path,
@@ -651,7 +659,7 @@ export function ConversationDiff({ workspace, record, file }: { workspace: Proje
 		<header><strong>对话更改</strong><span title={file}>{file ?? "全部文件"}</span>
 			{currentReverted
 				? <span className={css.patchReverted}>{reverts.all ? "已全部撤回" : "已撤回"}</span>
-				: <IconTip label={file ? "撤回此文件" : "撤回全部更改"}><button type="button" className={css.patchRevertIcon} disabled={!git.ready || busy}
+				: <IconTip label={file ? "撤回此文件" : "撤回全部更改"}><button type="button" className={css.patchRevertIcon} disabled={state.kind !== "ready" || !state.files.length || busy}
 					aria-label={file ? "撤回此文件" : "撤回全部更改"}
 					onClick={() => file ? revertFile(file) : revertAll()}><UndoIcon /></button></IconTip>}
 			<button type="button" className="forge-ui-icon" aria-label="刷新对话差异" title="刷新对话差异"
@@ -659,10 +667,12 @@ export function ConversationDiff({ workspace, record, file }: { workspace: Proje
 		<ErrorLine text={git.error} />
 		{!location ? <p>当前项目没有可用的 Git 目录。</p>
 			: git.held.kind === "failed" ? <ErrorLine text={git.held.error} />
-			: output === undefined ? !git.error && <p>正在读取差异…</p>
-			: !output ? <p>没有可显示的文本差异。</p>
-			: <FormattedPatch output={output} actions={{ pending: busy, reverts,
-				onFile: file ? undefined : revertFile, onHunk: revertHunk }} />}
+			: !git.ready ? <p>{git.held.kind === "unavailable" ? "无法访问项目 Git。" : "正在连接项目 Git…"}</p>
+			: file ? <DialogueFileDiff read={git.read} record={record} file={file} version={version} pending={busy} onRevertHunk={revertHunk} />
+			: state.kind !== "ready" ? <DialogueStatus state={state} reload={reloadInfo} />
+			: !state.files.length ? <p>此轮没有文件更改。</p>
+			: state.files.map((item) => <LazyDialoguePatch key={item.path} read={git.read} record={record} file={item} version={version} pending={busy}
+				onRevertFile={revertFile} onRevertHunk={revertHunk} />)}
 	</section>;
 }
 
@@ -746,6 +756,8 @@ function ChangesBrowser({ workspace, location, openConversationDiff }: SidebarPr
 	const git = useGit(workspace, location);
 	const [repo] = usePageSlot(State, workspace);
 	const token = repo?.token;
+	const [trackingRevision, refreshTracking] = useState(0);
+	useEvents(git.changed, () => refreshTracking((value) => value + 1));
 	const [data, setData] = useState<{ summaries: readonly DialogueSummary[]; writable: boolean }>();
 	const [manual, reload] = useState(0);
 	useEffect(() => {
@@ -755,7 +767,7 @@ function ChangesBrowser({ workspace, location, openConversationDiff }: SidebarPr
 			if (live && next) setData({ summaries: next.results, writable: next.writable });
 		});
 		return () => { live = false; };
-	}, [git.ready, git.talk, git.revision, token, manual]);
+	}, [git.ready, git.talk, git.revision, token, manual, trackingRevision]);
 	const groups = useMemo(() => dialogueGroups(data?.summaries ?? []), [data]);
 	const writable = !!data?.writable;
 	const error = git.error ?? (git.held.kind === "failed" ? git.held.error : undefined);
@@ -771,14 +783,15 @@ function ChangesBrowser({ workspace, location, openConversationDiff }: SidebarPr
 			: !data ? (!error && <p className={css.panelNote}>正在读取未提交更改…</p>)
 			: groups.length === 0 ? <p className={css.panelNote}>没有未提交的对话更改。</p>
 			: <div className={css.browserList}>{groups.map((group) => <ConversationGroup key={group.identity} conversation={group}
-				talk={git.talk} writable={writable} pending={!!git.pending} openConversationDiff={openConversationDiff}
+				talk={git.talk} read={git.read} writable={writable} pending={!!git.pending} openConversationDiff={openConversationDiff}
 				onChanged={git.bump} />)}</div>}
 	</div>;
 }
 
-function ConversationGroup({ conversation, talk, writable, pending, openConversationDiff, onChanged }: {
+function ConversationGroup({ conversation, talk, read, writable, pending, openConversationDiff, onChanged }: {
 	conversation: PanelConversation;
 	talk: Call;
+	read?: DialogueRead;
 	writable: boolean;
 	pending: boolean;
 	openConversationDiff?: SidebarProps["openConversationDiff"];
@@ -808,7 +821,7 @@ function ConversationGroup({ conversation, talk, writable, pending, openConversa
 		{open && <div className={css.turnList}>
 			{conversation.turns.map((turn) => <DialogueGroup key={turn.key} record={turn} session={conversation.session}
 				conversation={conversation.conversation as ConversationKey} title={title}
-				talk={talk} writable={writable} pending={pending} openConversationDiff={openConversationDiff}
+				talk={talk} read={read} writable={writable} pending={pending} openConversationDiff={openConversationDiff}
 				onChanged={onChanged} />)}
 		</div>}
 	</section>;
@@ -841,12 +854,13 @@ function usePromptTitle(session: SessionId, conversation: ConversationKey, turn:
 	return known || loaded;
 }
 
-function DialogueGroup({ record, session, conversation, title, talk, writable, pending, openConversationDiff, onChanged }: {
+function DialogueGroup({ record, session, conversation, title, talk, read, writable, pending, openConversationDiff, onChanged }: {
 	record: PanelRecord;
 	session: SessionId;
 	conversation: ConversationKey;
 	title: string;
 	talk: Call;
+	read?: DialogueRead;
 	writable: boolean;
 	pending: boolean;
 	openConversationDiff?: SidebarProps["openConversationDiff"];
@@ -897,16 +911,16 @@ function DialogueGroup({ record, session, conversation, title, talk, writable, p
 		</div>
 		{open && <div className={css.groupFiles} role="list">
 			{record.files.map((file) => <DialogueFileRow key={file.path} record={record.key} file={file}
-				talk={talk} writable={writable} pending={locked} version={version}
+				read={read} writable={writable} pending={locked} version={version}
 				openConversationDiff={openConversationDiff} onRevertFile={revertFile} onRevertHunk={revertHunk} />)}
 		</div>}
 	</section>;
 }
 
-function DialogueFileRow({ record, file, talk, writable, pending, version, openConversationDiff, onRevertFile, onRevertHunk }: {
+function DialogueFileRow({ record, file, read, writable, pending, version, openConversationDiff, onRevertFile, onRevertHunk }: {
 	record: string;
 	file: DialogueFile;
-	talk: Call;
+	read?: DialogueRead;
 	writable: boolean;
 	pending: boolean;
 	version: number;
@@ -934,33 +948,47 @@ function DialogueFileRow({ record, file, talk, writable, pending, version, openC
 			{writable && <IconTip label="撤回此文件"><button type="button" className={css.changeOpen}
 				aria-label={"撤回 " + file.name} disabled={pending} onClick={() => onRevertFile(file.path)}><UndoIcon /></button></IconTip>}
 		</div>
-		{open && <DialogueFileDiff talk={talk} record={record} file={file.path} version={version} pending={pending}
+		{open && <DialogueFileDiff read={read} record={record} file={file.path} version={version} pending={pending}
 			onRevertHunk={onRevertHunk} />}
 	</div>;
 }
 
-function DialogueFileDiff({ talk, record, file, version, pending, onRevertHunk }: {
-	talk: Call;
+type DialogueManifest = { files: DialogueFile[]; reverts: DialogueReverts };
+type DialoguePatch = { output: string; reverts: DialogueReverts };
+type FileDiffProps = {
+	read?: DialogueRead;
 	record: string;
-	file: string;
 	version: number;
 	pending: boolean;
+	onRevertFile?: (path: string) => void;
 	onRevertHunk: (path: string, index: number) => void;
-}) {
-	const [state, setState] = useState<{ output?: string; reverts?: DialogueReverts; failed?: boolean }>();
-	useEffect(() => {
-		let live = true;
-		void talk("dialogue-diff", record, file).then((data) => {
-			if (!live) return;
-			setState(data ? { output: data.output, reverts: data.reverts ?? {} } : { failed: true });
-		});
-		return () => { live = false; };
-	}, [talk, record, file, version]);
+};
+
+function LazyDialoguePatch({ file, ...props }: FileDiffProps & { file: DialogueFile }) {
+	const [open, setOpen] = useState(false);
+	return <details className={css.fileBlock} onToggle={(event) => setOpen(event.currentTarget.open)}>
+		<summary>{file.name}</summary>
+		{open && <DialogueFileDiff {...props} file={file.path} />}
+	</details>;
+}
+
+function DialogueFileDiff({ read, record, file, version, pending, onRevertFile, onRevertHunk }: FileDiffProps & { file: string }) {
+	const { state, reload } = useDialogueQuery<DialoguePatch>(read, "dialogue-patch", record, file, version);
 	return <div className={css.fileDiff}>
-		{state === undefined ? <p className={css.panelNote}>正在读取差异…</p>
-			: state.failed ? <p className={css.panelNote}>无法读取差异。</p>
+		{state.kind !== "ready" ? <DialogueStatus state={state} reload={reload} />
 			: !state.output ? <p className={css.panelNote}>没有可显示的文本差异。</p>
-			: <FormattedPatch output={state.output} actions={{ pending, reverts: state.reverts ?? {}, onHunk: onRevertHunk }} />}
+			: <FormattedPatch output={state.output} actions={{ pending, reverts: state.reverts, onFile: onRevertFile, onHunk: onRevertHunk }} />}
+	</div>;
+}
+
+function DialogueStatus({ state, reload }: {
+	state: { kind: "loading" } | { kind: "missing" } | { kind: "failed"; error: string };
+	reload: () => void;
+}) {
+	if (state.kind === "loading") return <p className={css.panelNote} role="status">正在读取差异…</p>;
+	return <div className={css.panelNote}>
+		<p>{state.kind === "missing" ? "找不到此对话的更改记录或快照。" : state.error}</p>
+		<button type="button" onClick={reload}>重试</button>
 	</div>;
 }
 

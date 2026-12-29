@@ -3,7 +3,7 @@ import { UsageReport } from "./panel.tsx";
 import css from "./quota.module.css";
 import "./usage.css";
 
-/** Opens the owner-only report from the coding rail's header. */
+/** Opens the owner-only report from the model providers group of Forge UI's shortcut card. */
 export function UsageShortcut() {
 	const me = useMe();
 	const sheet = useSheet();

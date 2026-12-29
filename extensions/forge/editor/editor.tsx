@@ -106,12 +106,12 @@ export function ForgeEditor({ client, openRequest, embedded, saveTarget, onOpenD
 					? paneShown && createPortal(save, externalSaveTarget)
 					: tabs.entries.length > 0 && (
 							<div className={styles.header}>
-								{save}
 								<Tabs.List className={styles.tabs} aria-label={t("files")}>
 									{tabs.entries.map(({ buffer }) => (
 										<EditorTab key={buffer.path} buffer={buffer} />
 									))}
 								</Tabs.List>
+								<span className={styles.tools}>{save}</span>
 							</div>
 						)}
 				{tabs.entries.length === 0 && <p className={styles.notice}>{t("empty")}</p>}
@@ -143,13 +143,24 @@ function SaveButton({ buffer, active }: { buffer: FileBuffer; active: boolean })
 	useCommand(SaveEditorFile, active ? save : undefined);
 	return (
 		<Button
-			className={styles.save}
+			aria-label={t(saving ? "saving" : "save")}
+			title={t(saving ? "saving" : "save")}
 			density="compact"
 			hierarchy="tertiary"
 			onClick={save}
 			disabled={status.kind !== "ready" || !status.dirty || saving || status.conflict !== undefined}
 		>
-			{t(saving ? "saving" : "save")}
+			<svg
+				aria-hidden="true"
+				width="16"
+				height="16"
+				viewBox="0 0 24 24"
+				fill="none"
+				stroke="currentColor"
+				strokeWidth="2"
+			>
+				<path d="M4 4h13l3 3v13H4z M8 4v6h8V4 M8 20v-6h8v6" />
+			</svg>
 		</Button>
 	);
 }

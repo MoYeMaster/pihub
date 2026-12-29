@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { it } from "node:test";
@@ -28,7 +28,7 @@ type DialogueResult = {
 	deletions: number;
 	reverts: { all?: boolean; files?: string[]; hunks?: string[] };
 	output: string;
-	results: { key: string }[];
+	results: { key: string; files: DialogueFile[] }[];
 };
 
 it("Git file badges roll up additions, deletions and modifications but not individual ignored files", () => {
@@ -57,8 +57,9 @@ it("project Git uses a real worktree for snapshots, safe switching, diffs and bu
 	const host = {
 		id: "test",
 		joinPath: (parts: string[]) => ({ ok: true, value: join(...parts) }),
-		readTextFile: async (path: string) => existsSync(path) ? { ok: true, value: readFileSync(path, "utf8") } : { ok: false, error: Error("missing") },
+		readTextFile: async (path: string) => existsSync(path) ? { ok: true, value: readFileSync(path, "utf8") } : { ok: false, error: { code: "not_found" } },
 		writeFile: async (path: string, content: string) => { mkdirSync(dirname(path), { recursive: true }); writeFileSync(path, content); return { ok: true }; },
+		renameFile: async (from: string, to: string) => { renameSync(from, to); return { ok: true }; },
 		remove: async (path: string) => { rmSync(path, { force: true }); return { ok: true }; },
 		canonicalPath: async (path: string) => ({ ok: true, value: resolve(path) }),
 		exists: (path: string) => ({ ok: true, value: existsSync(path) }),
@@ -204,11 +205,11 @@ it("project Git uses a real worktree for snapshots, safe switching, diffs and bu
 		assert.ok(existsSync(join(root, ".git", "forge-ui-dialogues.json")));
 
 		// Native tool windows do not attribute overlapping disjoint edits or edits between tools.
-		const signal = async (turn: number, kind: ToolEvent["kind"], file = "", session = turn, task = turn) => {
-			const key = `native-${session}:1:${turn}`;
+		const signal = async (turn: number, kind: ToolEvent["kind"], file = "", session = turn, task = turn, conversation = 1) => {
+			const key = `native-${session}:${conversation}:${turn}`;
 			// execute() receives only the already authorized worktree root and repo-relative file.
 			const at = { machine: "test", folder } as ToolEvent["at"];
-			const ids = { conversation: 1, first: turn, at };
+			const ids = { conversation, first: turn, at };
 			const event: ToolEvent = kind === "before" ? { ...ids, kind, file, task, title: key }
 				: kind === "after" ? { ...ids, kind, task, blocked: false } : { ...ids, kind, last: turn + 10 };
 			return execute(host, folder, { op: "", path: key, text: "", version: "" }, true, context,
@@ -277,6 +278,77 @@ it("project Git uses a real worktree for snapshots, safe switching, diffs and bu
 		assert.ok(pendingChanges?.results.some((record) => record.key === "native-2:1:2"));
 		assert.ok(!pendingChanges?.results.some((record) => record.key === "native-1:1:6"));
 		assert.ok((await track("dialogue-list", ""))?.results.some((record) => record.key === "native-1:1:6"));
+
+		// Multiple conversations edited the same file; only the changes beyond HEAD belong in the sidebar.
+		const shared = "tracked/shared.txt";
+		for (const turn of [8, 9, 10, 11]) {
+			await signal(turn, "before", "shared.txt");
+			put(shared, Array.from({ length: turn - 7 }, (_, index) => `line ${index + 1}\n`).join(""));
+			await signal(turn, "after");
+			await signal(turn, "end");
+			if (turn === 9) {
+				run(["add", shared]);
+				run(["commit", "-m", "Commit the first two conversations' changes"]);
+			}
+			if (turn >= 10) {
+				const listed = await track("dialogue-list", "", "uncommitted");
+				assert.ok(listed);
+				assert.deepEqual(listed.results.filter((record) => record.files.some((file) => file.path === shared))
+					.map((record) => record.key).sort(), turn === 10 ? ["native-10:1:10"] : ["native-10:1:10", "native-11:1:11"]);
+			}
+		}
+		assert.match((await track("dialogue-diff", "native-8:1:8"))?.output ?? "", /\+line 1/);
+		// Main and child conversations of the same session have separate owners, even while tools overlap.
+		await signal(12, "before", "main.txt", 12);
+		await signal(13, "before", "child.txt", 12, 13, 2);
+		put("tracked/main.txt", "main agent\n");
+		put("tracked/child.txt", "child agent\n");
+		await signal(13, "after", "", 12, 13, 2);
+		await signal(12, "after", "", 12);
+		await signal(12, "end", "", 12);
+		await signal(13, "end", "", 12, 13, 2);
+		assert.deepEqual((await track("dialogue-result", "native-12:1:12"))?.files.map((file) => file.name), ["main.txt"]);
+		assert.deepEqual((await track("dialogue-result", "native-12:2:13"))?.files.map((file) => file.name), ["child.txt"]);
+
+		// A large turn's manifest stays small and the patch command reads only the requested file.
+		await signal(14, "before");
+		put("tracked/large-a.txt", "large line\n".repeat(70_000));
+		put("tracked/large-b.txt", "other line\n".repeat(70_000));
+		await signal(14, "after");
+		await signal(14, "end");
+		const info = await execute(host, folder, { op: "dialogue-info", path: "native-14:1:14", text: "", version: "" }, false, context) as {
+			kind: string; files: DialogueFile[]; output?: string;
+		};
+		assert.equal(info.kind, "ready");
+		assert.deepEqual(info.files.map((file) => file.name), ["large-a.txt", "large-b.txt"]);
+		assert.equal(info.output, undefined);
+		const patch = await execute(host, folder, {
+			op: "dialogue-patch", path: "native-14:1:14", text: "tracked/large-a.txt", version: "",
+		}, false, context) as { output?: string };
+		assert.match(patch.output ?? "", /\+large line/);
+		assert.doesNotMatch(patch.output ?? "", /large-b\.txt|\+other line/);
+		const index = readFileSync(join(root, ".git", "index"));
+		run(["gc", "--prune=now"]);
+		// A legacy entry can outlive its actual Git objects. It must not hide the other history.
+		const metadata = join(root, ".git", "forge-ui-dialogues.json");
+		const state = JSON.parse(readFileSync(metadata, "utf8")) as { records: Record<string, { base: string; key: string }> };
+		state.records["legacy:1:1"] = { ...state.records["native-11:1:11"]!, key: "legacy:1:1", base: "0".repeat(40) };
+		writeFileSync(metadata, JSON.stringify(state));
+		// A new connection starts with no in-memory metadata or patch cache.
+		const reopened = { ...host, id: "reopened" } as ExecutionEnv;
+		const historical = await execute(reopened, folder, {
+			op: "dialogue-patch", path: "native-11:1:11", text: shared, version: "",
+		}, false, context) as { kind: string; output?: string };
+		assert.equal(historical.kind, "ready");
+		assert.match(historical.output ?? "", /\+line 4/);
+		const missing = await execute(reopened, folder, {
+			op: "dialogue-patch", path: "absent:1:1", text: shared, version: "",
+		}, false, context);
+		assert.deepEqual(missing, { kind: "missing" });
+		assert.deepEqual(await execute(reopened, folder, {
+			op: "dialogue-patch", path: "legacy:1:1", text: shared, version: "",
+		}, false, context), { kind: "missing" });
+		assert.deepEqual(readFileSync(join(root, ".git", "index")), index);
 	} finally {
 		rmSync(root, { recursive: true, force: true });
 	}

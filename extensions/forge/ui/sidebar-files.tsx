@@ -211,12 +211,18 @@ function useFileTree(workspace: WorkspaceId, machine: MachineId, folder: string)
     },
     dragProps(entry: Entry) {
       return {
-        draggable: writable,
+        draggable: writable || entry.kind === "file",
         onDragStart(event: DragEvent<HTMLButtonElement>) {
-          if (!writable) return;
-          moving.current = entry;
-          event.dataTransfer.setData("application/x-forge-file", "1");
-          event.dataTransfer.effectAllowed = "move";
+          if (writable) {
+            moving.current = entry;
+            event.dataTransfer.setData("application/x-forge-file", "1");
+          }
+          if (entry.kind === "file") {
+            event.dataTransfer.setData("application/x-forge-file-reference", JSON.stringify({ machine, path: entry.path }));
+            event.dataTransfer.effectAllowed = writable ? "copyMove" : "copy";
+          } else {
+            event.dataTransfer.effectAllowed = "move";
+          }
         },
         onDragEnd: endDrag,
       };

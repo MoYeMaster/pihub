@@ -1,11 +1,16 @@
 import { createHash, randomBytes } from "node:crypto";
-import type { Context } from "@earendil-works/pi-roam/v1";
+import { BACKGROUND_CONTEXT, type Context, withAbortSignal } from "@earendil-works/pi-roam/v1";
 import type { ExecutionEnv } from "@earendil-works/pi-roam/v1/server";
 import type { Input } from "./contract.ts";
-import { rawDeltas, ToolChanges, type Delta, type TrackedEvent } from "./tracking.ts";
+import { PatchCache } from "./patch-cache.ts";
+import { rawDeltas, sameBlob, ToolChanges, type Delta, type TrackedEvent } from "./tracking.ts";
 
 class OutputTooLarge extends Error {}
 const diffFlags = ["--no-ext-diff", "--no-textconv"];
+
+function missingObject(error: unknown): boolean {
+	return error instanceof Error && /bad object|bad tree object|unable to read (?:tree|[0-9a-f]{40,64})|not a valid object/i.test(error.message);
+}
 
 export type DialogueFile = { path: string; name: string; status: string; additions: number | null; deletions: number | null };
 export type DialogueRecord = {
@@ -26,6 +31,7 @@ const dialogueStates = new Map<string, DialogueState>();
 const repairedDialogues = new WeakSet<DialogueState>();
 const trackingByRepo = new Map<string, ToolChanges>();
 const dialogueQueues = new Map<string, Promise<void>>();
+const patches = new WeakMap<ExecutionEnv, PatchCache>();
 async function isolated<T>(repository: string, work: () => Promise<T>): Promise<T> {
 	let release!: () => void;
 	const next = new Promise<void>((resolve) => { release = resolve; });
@@ -60,10 +66,12 @@ export async function execute(
 	root: string,
 	{ op, path, text, version }: Input,
 	write: boolean,
-	ctx: Context,
+	context: Context,
 	options?: { tracking?: TrackedEvent; canSeeDialogue?: (key: string) => Promise<boolean> },
 ) {
 	const tracking = options?.tracking;
+	const patchRead = op === "dialogue-patch" || op === "dialogue-info";
+	const ctx = patchRead ? withAbortSignal(AbortSignal.timeout(20_000), context) : context;
 	const base = [
 		"git",
 		"--literal-pathspecs",
@@ -80,7 +88,7 @@ export async function execute(
 		"credential.interactive=false",
 	];
 	let cwd = root;
-	async function run(args: string[], accept: number[] = [0], extraEnv: Record<string, string> = {}) {
+	async function run(args: string[], accept: number[] = [0], extraEnv: Record<string, string> = {}, commandContext = ctx) {
 		let out = "",
 			error = "",
 			overflow = false;
@@ -91,6 +99,7 @@ export async function execute(
 				timeout: 45000,
 				env: {
 					...extraEnv,
+					LC_ALL: "C",
 					GIT_TERMINAL_PROMPT: "0",
 					GIT_OPTIONAL_LOCKS: "0",
 					GIT_NO_LAZY_FETCH: "1",
@@ -103,7 +112,7 @@ export async function execute(
 					else out += s;
 				},
 			},
-			ctx,
+			commandContext,
 		);
 		if (!result.ok) throw Error(result.error.message);
 		if (!accept.includes(result.value.exitCode))
@@ -122,7 +131,8 @@ export async function execute(
 			await run(["init"]);
 			return { ok: true };
 		}
-		if (!write && op === "dialogue-list" && text === "uncommitted") return { results: [], pending: [] };
+		if (!write && op === "dialogue-list") return { results: [], pending: [] };
+		if (!write && patchRead) return { kind: "missing" as const };
 		if (!write && (op === "status" || op === "project-status" || op === "snapshot")) return { root, empty: true };
 		throw Error("请先初始化仓库");
 	}
@@ -134,26 +144,50 @@ export async function execute(
 	cwd = gitRoot;
 	const scope = prefix || ".";
 	if (write && op === "init") throw Error("此目录已是 Git 仓库，请刷新状态");
-	const drivers = await run(["config", "--name-only", "--get-regexp", "^filter\\."], [0, 1]);
+	const drivers = patchRead ? "" : await run(["config", "--name-only", "--get-regexp", "^filter\\."], [0, 1]);
 	for (const line of new Set(drivers.trim().split("\n"))) {
 		const driver = /^filter\.(.+)\.[^.]+$/.exec(line)?.[1];
 		if (driver)
 			for (const field of ["clean", "smudge", "process", "required"])
 				base.push("-c", "filter." + driver + "." + field + "=" + (field === "required" ? "false" : ""));
 	}
-	const head = (await run(["rev-parse", "--verify", "--quiet", "HEAD"], [0, 1])).trim();
+	const head = patchRead ? "" : (await run(["rev-parse", "--verify", "--quiet", "HEAD"], [0, 1])).trim();
 	const gitDir = (await run(["rev-parse", "--absolute-git-dir"])).trim();
 	const cacheKey = `${env.id}:${gitDir}`;
+	if (patchRead) {
+		if (options?.canSeeDialogue && !await options.canSeeDialogue(path)) return { kind: "missing" as const };
+		const record = await isolated(cacheKey, async () => (await loadDialogues()).state.records[path]);
+		if (!record?.final || record.scope !== prefix) return { kind: "missing" as const };
+		const files = record.files ?? [];
+		if (op === "dialogue-info") return { kind: "ready" as const, files, reverts: record.reverts ?? {} };
+		if (!files.some((file) => file.path === text)) return { kind: "missing" as const };
+		const { base, final } = record;
+		let cache = patches.get(env);
+		if (!cache) patches.set(env, cache = new PatchCache());
+		try {
+			const output = await cache.read(JSON.stringify([gitDir, base, final, text]), () =>
+				run(["diff", ...diffFlags, "--no-color", "--no-renames", base, final, "--", text], [0], {},
+					// One page closing must not cancel a patch another page is waiting for.
+					withAbortSignal(AbortSignal.timeout(18_000), BACKGROUND_CONTEXT)));
+			return { kind: "ready" as const, output, reverts: record.reverts ?? {} };
+		} catch (error) {
+			if (!ctx.abortSignal?.aborted && missingObject(error))
+				return { kind: "missing" as const };
+			throw error;
+		}
+	}
 	if (tracking) {
 		const { event, file } = tracking;
 		const owner = path;
 		const repoPath = file ? prefix + file : "";
 		return isolated(cacheKey, async () => {
 			let tracker = trackingByRepo.get(cacheKey);
-			if (!tracker) trackingByRepo.set(cacheKey, tracker = new ToolChanges());
 			if (event.kind === "before") {
-				tracker.begin(owner, event.task, prefix, repoPath, event.title, await snapshotTree(repoPath));
-			} else if (event.kind === "after") {
+				const baseline = await snapshotTree(repoPath);
+				if (!tracker) trackingByRepo.set(cacheKey, tracker = new ToolChanges());
+				tracker.begin(owner, event.task, prefix, repoPath, event.title, baseline);
+			} else if (!tracker) return { tracked: false };
+			else if (event.kind === "after") {
 				await tracker.end(owner, event.task, async (before, path, checkUnchanged) => {
 					if (event.blocked) return [];
 					const deltas = rawDeltas(await run(["diff", ...diffFlags, "--raw", "--no-renames", "--no-abbrev", "-z",
@@ -179,46 +213,74 @@ export async function execute(
 				const final = await trackingTree(finished.deltas, "after");
 				await saveRecord(file, state, { key: path, scope: prefix, base, final, created: Date.now(),
 					title: finished.title, last: event.last, ...await dialogueChanges(base, final) });
+				return { tracked: true, changed: true };
 			}
 			return { tracked: true };
 		});
 	}
-	async function loadDialogues(): Promise<{ state: DialogueState; file?: string }> {
+	async function loadDialogues(): Promise<{ state: DialogueState; file: string }> {
 		const maybeFile = await env.joinPath([gitDir, "forge-ui-dialogues.json"], ctx);
-		const file = maybeFile.ok ? maybeFile.value : undefined;
+		if (!maybeFile.ok) throw Error("无法定位对话更改记录");
+		const file = maybeFile.value;
 		let state = dialogueStates.get(cacheKey);
 		if (!state) {
-			state = { records: {} };
-			if (file) {
-				try {
-					const text = await env.readTextFile(file, ctx);
-					if (text.ok) {
-						const value = JSON.parse(text.value) as Partial<DialogueState>;
-						if (value?.records && typeof value.records === "object" && !Array.isArray(value.records)) state.records = value.records;
-					}
-				} catch { /* A missing or old tracking record starts empty. */ }
+			const text = await env.readTextFile(file, ctx);
+			if (!text.ok && text.error.code !== "not_found") throw Error("无法读取对话更改记录");
+			if (!text.ok) state = { records: {} };
+			else {
+				const value = JSON.parse(text.value) as Partial<DialogueState>;
+				if (!value?.records || typeof value.records !== "object" || Array.isArray(value.records))
+					throw Error("对话更改记录格式无效");
+				state = { records: value.records };
 			}
 			dialogueStates.set(cacheKey, state);
 		}
 		return { state, file };
 	}
-	async function saveDialogues(file: string | undefined, state: DialogueState) {
-		if (!file) return;
-		const written = await env.writeFile(file, JSON.stringify(state), ctx);
-		if (!written.ok) throw Error("无法保存对话更改记录");
+	function snapshotRef(record: DialogueRecord) {
+		return `refs/forge/dialogues/${createHash("sha256").update(gitDir).update("\0").update(record.key).digest("hex")}`;
 	}
-	async function saveRecord(file: string | undefined, state: DialogueState, record: DialogueRecord) {
+	async function pinRecord(record: DialogueRecord) {
+		const ref = snapshotRef(record);
+		await run(["update-ref", "--no-deref", `${ref}/base`, record.base]);
+		if (record.final) await run(["update-ref", "--no-deref", `${ref}/final`, record.final]);
+	}
+	async function saveDialogues(file: string, state: DialogueState) {
+		const temporary = `${file}.${randomBytes(8).toString("hex")}.tmp`;
+		try {
+			const written = await env.writeFile(temporary, JSON.stringify(state), ctx);
+			if (!written.ok) throw Error("无法保存对话更改记录");
+			const renamed = await env.renameFile(temporary, file, ctx);
+			if (!renamed.ok) throw Error("无法替换对话更改记录");
+		} finally {
+			await env.remove(temporary, { force: true }, withAbortSignal(AbortSignal.timeout(3_000), BACKGROUND_CONTEXT));
+		}
+	}
+	async function saveRecord(file: string, state: DialogueState, record: DialogueRecord) {
 		const records = { ...state.records, [record.key]: record };
-		const entries = Object.values(records).sort((a, b) => b.created - a.created);
-		for (const old of entries.slice(200)) delete records[old.key];
+		const evicted = Object.values(records).sort((a, b) => b.created - a.created).slice(200);
+		for (const old of evicted) delete records[old.key];
+		await pinRecord(record);
 		await saveDialogues(file, { records });
 		state.records = records;
+		for (const old of evicted) {
+			const ref = snapshotRef(old);
+			await run(["update-ref", "--no-deref", "-d", `${ref}/base`]);
+			await run(["update-ref", "--no-deref", "-d", `${ref}/final`]);
+		}
 	}
 	async function snapshotTree(path = ""): Promise<string> {
-		return temporaryTree(head || "--empty", async (extra) => {
-			// A new file does not exist in the baseline yet; a plain git add would fail for that path.
-			if (!path || await run(["ls-files", "--cached", "--others", "--exclude-standard", "-z", "--", path], [0], extra))
-				await run(["add", "-A", "--", path || scope], [0], extra);
+		if (!path) return temporaryTree(head || "--empty", async (extra) => {
+			await run(["add", "-A", "--", scope], [0], extra);
+		});
+		// A file tool needs no copy of HEAD. Read tracked/ignored status from Git, but add only to a scratch index.
+		const target = await env.joinPath([gitRoot, path], ctx);
+		if (!target.ok) throw Error("无法定位 Git 快照文件");
+		const exists = await env.exists(target.value, ctx);
+		if (!exists.ok) throw Error("无法读取 Git 快照文件状态");
+		return temporaryTree("--empty", async (extra) => {
+			if (exists.value && await run(["ls-files", "--cached", "--others", "--exclude-standard", "-z", "--", path]))
+				await run(["add", "-f", "--", path], [0], extra);
 		});
 	}
 	async function trackingTree(deltas: Delta[], side: "before" | "after"): Promise<string> {
@@ -250,8 +312,8 @@ export async function execute(
 			await populate(extra);
 			return (await run(["write-tree"], [0], extra)).trim();
 		} finally {
-			await env.remove(index, { force: true }, ctx);
-			await env.remove(index + ".lock", { force: true }, ctx);
+			const cleanup = withAbortSignal(AbortSignal.timeout(3_000), BACKGROUND_CONTEXT);
+			await Promise.all([env.remove(index, { force: true }, cleanup), env.remove(index + ".lock", { force: true }, cleanup)]);
 		}
 	}
 	async function dialogueChanges(before: string, after: string, target = scope): Promise<{ files: DialogueFile[]; additions: number; deletions: number }> {
@@ -312,12 +374,61 @@ export async function execute(
 						const future = scoped.some((other) => other.created > record.created &&
 							(other.base === record.final || other.final === record.final));
 						if (!future) continue;
-						record.final = next.base;
-						Object.assign(record, await dialogueChanges(record.base, record.final));
-						changed = true;
+						try {
+							const changes = await dialogueChanges(record.base, next.base);
+							const repaired = { ...record, final: next.base, ...changes };
+							await pinRecord(repaired);
+							current.records[record.key] = repaired;
+							changed = true;
+						} catch (error) {
+							if (!missingObject(error)) throw error;
+						}
 					}
 				}
 				return changed;
+			}
+			async function uncommittedRecords(records: readonly DialogueRecord[]) {
+				const status = await run(["status", "--porcelain=v1", "--no-renames", "-uall", "-z", "--", scope]);
+				const dirty = new Set(changes(status).map(({ file }) => file));
+				const candidates = records.flatMap((record) => {
+					if (!record.final || record.reverts?.all) return [];
+					const files = (record.files ?? []).filter((file) => dirty.has(file.path) && !record.reverts?.files?.includes(file.path));
+					return files.length ? [{ record, final: record.final, files }] : [];
+				});
+				if (!candidates.length) return [];
+				const committed = head || await temporaryTree("--empty", async () => {});
+				const deltas = async (before: string, after: string) => rawDeltas(await run([
+					"diff", ...diffFlags, "--raw", "--no-renames", "--no-abbrev", "-z", before, after, "--", scope,
+				]));
+				const remaining = new Map((await deltas(committed, await snapshotTree())).map((delta) => [delta.path, delta]));
+				const matchedRecords = new Map<string, DialogueRecord>();
+				// Walk exact file versions back from the worktree, stopping at HEAD rather than reviving older edits.
+				for (const { record, final, files } of candidates.reverse().sort((a, b) => b.record.created - a.record.created)) {
+					if (!remaining.size) break;
+					if (!files.some((file) => remaining.has(file.path))) continue;
+					const byPath = new Map(files.map((file) => [file.path, file]));
+					const matched: DialogueFile[] = [];
+					const recorded = await deltas(record.base, final).catch((error: unknown) => {
+						if (missingObject(error)) return [];
+						throw error;
+					});
+					for (const delta of recorded) {
+						const current = remaining.get(delta.path);
+						const file = byPath.get(delta.path);
+						if (!current || !file || !sameBlob(current.after, delta.after)) continue;
+						matched.push(file);
+						if (sameBlob(current.before, delta.before)) remaining.delete(delta.path);
+						else current.after = delta.before;
+					}
+					if (matched.length) matchedRecords.set(record.key, { ...record, files: matched,
+						additions: matched.reduce((sum, file) => sum + (file.additions ?? 0), 0),
+						deletions: matched.reduce((sum, file) => sum + (file.deletions ?? 0), 0),
+					});
+				}
+				return records.flatMap(({ key }) => {
+					const matched = matchedRecords.get(key);
+					return matched ? [matched] : [];
+				});
 			}
 			const summary = (r: DialogueRecord) => ({
 				key: r.key, ...(r.title ? { title: r.title } : {}), ...(r.last === undefined ? {} : { last: r.last }),
@@ -365,44 +476,30 @@ export async function execute(
 				record.reverts ??= {};
 				record.reverts.hunks = [...new Set([...(record.reverts.hunks ?? []), id])];
 			}
-			if (op === "dialogue-list") {
-				const uncommitted = text === "uncommitted";
-				const dirty = uncommitted ? new Set(changes(await run([
-					"status", "--porcelain=v1", "--no-renames", "-uall", "-z", "--", scope,
-				])).map(({ file }) => file)) : undefined;
-				const records = [];
+			async function visibleRecords(filter: string) {
+				const visible: DialogueRecord[] = [];
 				for (const record of Object.values(state.records)) {
-					if (record.scope !== prefix || (key && !record.key.startsWith(key + ":")) || !await canSeeDialogue(record.key)) continue;
-					if (!dirty) { records.push(record); continue; }
-					if (!record.final || record.reverts?.all) continue;
-					let files = (record.files ?? []).filter((file) => dirty.has(file.path) && !record.reverts?.files?.includes(file.path));
-					if (files.length && head) {
-						// A file can be dirty again even though this turn's version was already committed.
-						const uncommittedFiles = [];
-						for (const file of files) {
-							if (await run(["diff", ...diffFlags, "--no-renames", "--name-only", "-z", head, record.final, "--", file.path]))
-								uncommittedFiles.push(file);
-						}
-						files = uncommittedFiles;
-					}
-					if (files.length) records.push({ ...record, files });
+					if (record.scope === prefix && (!filter || record.key.startsWith(filter + ":")) && await canSeeDialogue(record.key)) visible.push(record);
 				}
+				return visible;
+			}
+			if (op === "dialogue-list") {
+				const records = text === "uncommitted"
+					? (await uncommittedRecords(await visibleRecords(""))).filter((record) => !key || record.key.startsWith(key + ":"))
+					: await visibleRecords(key);
 				return {
 					results: records.filter((r) => r.final !== undefined).map(summary),
 					pending: records.filter((r) => r.final === undefined).map((r) => r.key),
 				};
 			}
 			if (op === "dialogue-conversations") {
-				const status = await run(["status", "--porcelain=v1", "--no-renames", "-uall", "-z", "--", scope]);
-				const dirty = new Set(changes(status).map((file) => file.file));
 				const groups = new Map<string, Map<string, { turn: number; base: string; final: string; file: DialogueFile }[]>>();
-				for (const record of Object.values(state.records)) {
-					if (record.scope !== prefix || !record.final || record.reverts?.all || !await canSeeDialogue(record.key)) continue;
+				for (const record of await uncommittedRecords(await visibleRecords(""))) {
+					if (!record.final) continue;
 					const cut = record.key.lastIndexOf(":");
 					const identity = record.key.slice(0, cut);
 					const turn = Number(record.key.slice(cut + 1));
 					for (const file of record.files ?? []) {
-						if (!dirty.has(file.path) || record.reverts?.files?.includes(file.path)) continue;
 						let paths = groups.get(identity);
 						if (!paths) groups.set(identity, paths = new Map());
 						let history = paths.get(file.path);
@@ -460,6 +557,7 @@ export async function execute(
 						.sort((left, right) => left.created - right.created)[0];
 					record.final = next?.base ?? await snapshotTree();
 					Object.assign(record, await dialogueChanges(record.base, record.final));
+					await pinRecord(record);
 					await saveDialogues(file, state);
 				}
 				return summary(record);

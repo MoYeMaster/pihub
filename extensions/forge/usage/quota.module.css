@@ -1,5 +1,12 @@
 .badge {
 	flex: none;
+	padding: 0;
+	border: 0;
+	box-shadow: none;
+	background: transparent;
+	color: inherit;
+	font: inherit;
+	appearance: none;
 	margin-inline-start: auto;
 	display: inline-flex;
 	align-items: center;

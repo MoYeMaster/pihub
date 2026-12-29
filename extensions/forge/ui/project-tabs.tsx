@@ -11,7 +11,7 @@ import { PaneShown, usePaneShown } from "@earendil-works/pi-roam/v1/web/layout";
 import { useMainConversation } from "@earendil-works/pi-roam/v1/web/sessions";
 import { SessionParts } from "@earendil-works/pi-roam/v1/web/transcript";
 import { createContext, useCallback, useEffect, useState } from "react";
-import type { DockZone } from "./dock-splitter.tsx";
+import { dockZoomOf, type DockZone } from "./dock-splitter.tsx";
 import { ui } from "./settings.tsx";
 import { TabDraft } from "./tab-draft.tsx";
 import { type ConversationChangeTab, type GitDiff } from "./contract.web.ts";
@@ -60,7 +60,7 @@ export const RuntimeLaunch = plugin("forge.runtime").pageSlot("launch-request", 
 export function useOpenProjectSessionTab() {
   const host = useHost();
   return (workspace: WorkspaceId, session: WorkspaceId, title: string) => {
-    slotOf(host, ProjectTabs, projectTabsPart(workspace, "session")).set((state) => openProjectTab(state, sessionTab(session, title)));
+    openProjectTab(host, workspace, "session", sessionTab(session, title));
   };
 }
 
@@ -72,18 +72,32 @@ function sessionTab(workspace: WorkspaceId, title: string): ProjectTab {
   return { kind: "session", id: `session:${workspace}`, session: sessionOf(workspace), title };
 }
 
-function openProjectTab(state: { tabs: ProjectTab[]; active: string | null }, tab: ProjectTab) {
-  const existing = state.tabs.find((item) => item.id === tab.id ||
-    (item.kind === "session" && tab.kind === "session" && item.session === tab.session));
-  if (!existing) return { tabs: [...state.tabs, tab], active: tab.id };
-  // A new terminal launch replaces the request in its existing tab.
-  if (tab.kind === "terminal") return { tabs: state.tabs.map((item) => item.id === existing.id ? tab : item), active: existing.id };
-  return existing.id === state.active ? state : { ...state, active: existing.id };
+function openProjectTab(host: ReturnType<typeof useHost>, workspace: WorkspaceId | undefined, preferred: DockZone, tab: ProjectTab) {
+  const other = preferred === "session" ? "workspace" : "session";
+  const preferredSlot = slotOf(host, ProjectTabs, projectTabsPart(workspace, preferred));
+  const otherSlot = slotOf(host, ProjectTabs, projectTabsPart(workspace, other));
+  const matches = (item: ProjectTab) => item.id === tab.id ||
+    (item.kind === "session" && tab.kind === "session" && item.session === tab.session);
+  const local = preferredSlot.read().tabs.find(matches);
+  const remote = local ? undefined : otherSlot.read().tabs.find(matches);
+  const existing = local ?? remote;
+  const slot = remote ? otherSlot : preferredSlot;
+  slot.set((state) => {
+    if (!existing) return { tabs: [...state.tabs, tab], active: tab.id };
+    // A new terminal launch replaces the request in its existing tab.
+    if (tab.kind === "terminal") return { tabs: state.tabs.map((item) => item === existing ? tab : item), active: tab.id };
+    return existing.id === state.active ? state : { ...state, active: existing.id };
+  });
+  if (remote) {
+    const zoom = dockZoomOf(host, workspace);
+    if (zoom.read() !== null) zoom.set(other);
+  }
 }
 
 export function useProjectTabs(workspace: WorkspaceId | undefined, zone: DockZone = "workspace") {
   const [state, set] = usePageSlot(ProjectTabs, projectTabsPart(workspace, zone));
-  const open = useCallback((tab: ProjectTab) => set((previous) => openProjectTab(previous, tab)), [set]);
+  const host = useHost();
+  const open = useCallback((tab: ProjectTab) => openProjectTab(host, workspace, zone, tab), [host, workspace, zone]);
   return {
     tabs: state.tabs,
     active: state.tabs.find((tab) => tab.id === state.active),

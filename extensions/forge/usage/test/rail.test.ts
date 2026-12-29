@@ -1,4 +1,4 @@
-// The real coding rail draws the extension without Forge UI and Back closes its report.
+// The shortcut card's model providers group opens the report, not the project rail, and Back closes it.
 import assert from "node:assert/strict";
 import { it } from "node:test";
 import { fileURLToPath } from "node:url";
@@ -9,7 +9,15 @@ import type { ScanAnswer } from "../types.ts";
 
 it("opens the owner's report from the coding rail and closes it with Back", { skip: BROWSER_SKIP }, async () => {
 	const page = await openPage(
-		{ plugins: [fileURLToPath(new URL("../", import.meta.url))], as: owner, viewport: DESKTOP, leaveOut: ["ssh"] },
+		{
+			plugins: [
+				fileURLToPath(new URL("../", import.meta.url)),
+				fileURLToPath(new URL("../../ui/", import.meta.url)),
+			],
+			as: owner,
+			viewport: DESKTOP,
+			leaveOut: ["ssh"],
+		},
 		context,
 	);
 	try {
@@ -26,6 +34,13 @@ it("opens the owner's report from the coding rail and closes it with Back", { sk
 		await page.open("/?app=pi.coding.app");
 		const shortcut = '[aria-label="使用情况"]';
 		const sheet = "[data-forge-usage-sheet]";
+		const shortcutsButton = '[aria-label="快捷条目"]';
+		const providersGroup = 'button.forge-ui-shortcut[aria-label="模型供应商"]';
+		await page.browser.wait(`document.querySelector(${JSON.stringify(shortcutsButton)}) !== null`);
+		assert.equal(await page.browser.evaluate(`document.querySelector(${JSON.stringify(shortcut)}) === null`), true);
+		await page.browser.click(shortcutsButton);
+		await page.browser.wait(`document.querySelector(${JSON.stringify(providersGroup)}) !== null`);
+		await page.browser.click(providersGroup);
 		await page.browser.wait(`document.querySelector(${JSON.stringify(shortcut)}) !== null`);
 		await page.browser.click(shortcut);
 		await page.browser.wait(`document.querySelector('${sheet}')?.textContent.includes('还没有可统计的会话')`);

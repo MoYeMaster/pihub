@@ -12,7 +12,7 @@ export function listen(input: NodeJS.ReadableStream, output: NodeJS.WritableStre
 	const rpc = createMessageConnection(input, output);
 	const documents = new Map<string, { text: string; version: number }>();
 	rpc.onRequest("initialize", () => ({
-		capabilities: { textDocumentSync: 2, definitionProvider: true, completionProvider: {} },
+		capabilities: { textDocumentSync: 2, definitionProvider: true, hoverProvider: true, completionProvider: {} },
 	}));
 	rpc.onNotification("textDocument/didOpen", ({ textDocument }: DidOpenTextDocumentParams) => {
 		documents.set(textDocument.uri, textDocument);
@@ -32,6 +32,9 @@ export function listen(input: NodeJS.ReadableStream, output: NodeJS.WritableStre
 		});
 		return [{ label: document.text }];
 	});
+	rpc.onRequest("textDocument/hover", ({ textDocument }: TextDocumentPositionParams) => ({
+		contents: { kind: "plaintext", value: documents.get(textDocument.uri)?.text ?? "" },
+	}));
 	rpc.onRequest("textDocument/definition", ({ textDocument, position }: TextDocumentPositionParams) => ({
 		uri: textDocument.uri,
 		range: { start: position, end: position },

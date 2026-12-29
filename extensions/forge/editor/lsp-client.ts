@@ -11,6 +11,7 @@ import type {
 	DefinitionLink,
 	Diagnostic,
 	DocumentDiagnosticReport,
+	Hover,
 	InitializeParams,
 	InitializeResult,
 	Position,
@@ -159,6 +160,13 @@ export class LspClient {
 			: null;
 	}
 
+	/** Requests symbol information on the synchronized document version. */
+	async hover(uri: string, position: Position): Promise<Hover | null> {
+		return this.#capabilities.hoverProvider
+			? this.#request("textDocument/hover", { textDocument: { uri }, position })
+			: null;
+	}
+
 	/** Requests definitions on the current document version. */
 	async definition(uri: string, position: Position): Promise<Definition | DefinitionLink[] | null> {
 		return this.#capabilities.definitionProvider
@@ -186,6 +194,7 @@ export class LspClient {
 					diagnostic: {},
 					publishDiagnostics: { versionSupport: true },
 					definition: { linkSupport: true },
+					hover: { contentFormat: ["markdown", "plaintext"] },
 					completion: completionSnippets ? { completionItem: { snippetSupport: true } } : undefined,
 				},
 			},

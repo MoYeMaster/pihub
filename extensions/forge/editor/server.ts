@@ -21,7 +21,7 @@ import { LspProviders } from "./contract.server.ts";
 import { EditorFiles } from "./contract.ts";
 import { FileStore, projectFile, readSnapshot } from "./file-store.ts";
 import { LspManager } from "./lsp-manager.ts";
-import { completionsFor, definitionsFor, diagnosticsFor, documentPosition } from "./lsp-results.ts";
+import { completionsFor, definitionsFor, diagnosticsFor, documentPosition, hoverText } from "./lsp-results.ts";
 import { forgeEditorPlugin } from "./plugin.ts";
 
 type EditorRuntime = { lsp: LspManager; files: FileStore };
@@ -97,6 +97,12 @@ export default defineFacet((host) => {
 				diagnostics: async (input, ctx) => {
 					const doc = await document(input, ctx);
 					return diagnosticsFor(doc.text, await services().lsp.diagnostics(doc));
+				},
+				hover: async (input, ctx) => {
+					const doc = await document(input, ctx);
+					return hoverText(
+						await services().lsp.hover({ ...doc, position: documentPosition(doc.text, input.offset) }),
+					);
 				},
 				definition: async (input, ctx) => {
 					const doc = await document(input, ctx);

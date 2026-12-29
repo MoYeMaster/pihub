@@ -1,6 +1,6 @@
 # 用量中心
 
-不注册任何 Pi Roam 条目（东西/thing kind）：全部功能通过 Pi Roam 的扩展点挂在现有界面上——Coding 侧栏顶部有仅实例所有者可见的「使用情况」入口（原生 `CodingRailSections`），模型供应商条目右侧有额度，聊天输入框底栏模型/思考强度旁有当前模型的供应商额度。
+不注册任何 Pi Roam 条目（东西/thing kind）：全部功能通过 Pi Roam 的扩展点挂在现有界面上——快捷条目卡片的「模型供应商」分组底部有仅实例所有者可见的「使用情况」入口（Forge UI 的 `RailShortcutItems`，`after: "pi.providers."`），模型供应商条目右侧有额度，聊天输入框底栏模型/思考强度旁有当前模型的供应商额度。
 
 - 「使用情况」窗口：打开即自动读取会话（顶部位置选择默认「全部」：Pi 根下「全局」直接建的会话与各项目的会话合计）；也可只选「全局」或某一个项目；顶部是严格一整年（365 或 366 天，按周对齐，月份/星期标注）的 GitHub 风格热力图，灰格为无记录，点格子按当天筛选；窗口加宽到能完整显示整张热力图，不需要横向滚动。
 - 下方「模型使用情况」表可按 全部 / 按日 / 按周 / 按月 统计，并可按会话、供应商、模型、起止日期筛选：
@@ -18,14 +18,14 @@
   - 每次扫描最多花约 120ms（`SCAN_BUDGET_MS`），没读完时回答 `more: true`，页面隔 250ms 再调一次接着读（受控并发、按需加载，一次只有一个请求在途）；
   - 页面保留上一次的回答：再次打开「使用情况」先用内存里的数据画热力图和表格，同时在后台增量刷新；切换「全部 / 全局 / 项目」不重新查询；
   - 扫描回答里带 `timings`（`tree`/`read`/`cache`/`total` 毫秒、`sessionsRead`/`sessionsCached`），以 `[forge.usage] scan` 打印到浏览器控制台便于诊断。
-- 供应商额度显示使用原生 `CodingRailRows.line`；聊天额度使用 `ComposerParts.footer`。报告使用原生 `SheetFrame` 和 `useSheet`，浏览器返回可关闭。无需安装 `forge.ui` 或 `forge.sessions`。
+- 供应商额度显示使用原生 `CodingRailRows.line`；聊天额度使用 `ComposerParts.footer`。报告使用原生 `SheetFrame` 和 `useSheet`，浏览器返回可关闭。报告入口挂在 Forge UI 的快捷条目卡片；其余功能无需安装 `forge.ui` 或 `forge.sessions`。
 
 ## 兼容范围与发布限制
 
-- 独立目录包，测试目标为 Pi Roam 1.12.0 与本 fork。运行依赖 Roam 的 `pi.secrets`；Coding、Providers、Sessions 和 Transcript 提供相应页面扩展点，关闭它们不会使本插件的其他功能停止。
+- 独立目录包，测试目标为 Pi Roam 1.12.0 与本 fork。运行依赖 Roam 的 `pi.secrets`；报告入口依赖 Forge UI 的 `RailShortcutItems`；Coding、Providers、Sessions 和 Transcript 提供相应页面扩展点，关闭它们不会使本插件的其他功能停止。
 - `stats.ts` 和 `vault.ts` 是 1.12.0 存储适配器，不是公开 Roam API。公开 `SessionSpend` 只有金额总计且需要 Worker，不能代替逐模型/工具账本；公开 `ModelProvider.info` 不返回凭据，`authorize` 限代理调用且不返回完整 OAuth 凭据。公开 `Secrets` 虽可按 token 操作，却不能选择供应商行或参加 Providers 的刷新租约。
 - **未满足发布条件：** SQLite 内部表和列没有跨版本保证。额度查询可避免本插件内对同一供应商并发刷新，并检查 Roam 已有的租约；检查仍不能原子取得 Roam 的租约，无法排除与原生请求同时刷新、令牌轮换失败的风险。未用真实账号或调用真实供应商。发布前需要公开的账本/额度接口，或经审查的稳定存储和刷新接口。
 
 ## 测试
 
-`npm test` 检查供应商选择、SQLite 样本与账本增量扫描及归档；`PI_ROAM_BROWSER_TESTS=1 npm run test:page` 用实际 Chromium 检查 Coding 入口、所有者权限和 Back。需要时令 `CHROMIUM_BIN` 指向浏览器。fork 源码测试使用工作区的 `--conditions=source`，无需在插件内安装 npm 依赖。
+`npm test` 检查供应商选择、SQLite 样本与账本增量扫描及归档；`PI_ROAM_BROWSER_TESTS=1 npm run test:page` 用实际 Chromium 检查快捷条目卡片中「模型供应商」分组的入口、所有者权限和 Back。需要时令 `CHROMIUM_BIN` 指向浏览器。fork 源码测试使用工作区的 `--conditions=source`，无需在插件内安装 npm 依赖。

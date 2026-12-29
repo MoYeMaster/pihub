@@ -1,4 +1,4 @@
-import { Server, WorkspaceId, bool, editor, lit, method, num, obj, str, union, viewer, type Static } from "@earendil-works/pi-roam/v1";
+import { Server, WorkspaceId, bool, editor, event, lit, method, num, obj, str, union, viewer, type Static } from "@earendil-works/pi-roam/v1";
 import { Location } from "@earendil-works/pi-roam/v1/harness";
 import { MachineId } from "@earendil-works/pi-roam/v1/environments";
 import { FilePath } from "@earendil-works/pi-roam/v1/files";
@@ -39,6 +39,15 @@ export const Kind = app.thing("panel", {
 	},
 });
 
+const DialogueChanged = bool();
+
+/** Shared project event emitted only after the server has handled a run's end. */
+export const DialogueUpdates = app.local("dialogue-updates", {
+	version: 1,
+	params: { workspace: WorkspaceId },
+	members: { changed: event(DialogueChanged), publish: method(bool()) },
+});
+
 /** Project-level access for the dock; no Git management thing has to exist. */
 export const ProjectGit = app.remote("project-git", {
 	version: 1,
@@ -46,4 +55,5 @@ export const ProjectGit = app.remote("project-git", {
 	hostAddress: () => Server(),
 	admission: obj({}),
 	methods: { query: method(Request, str()), apply: method(Request, str()) },
+	events: { changed: DialogueChanged },
 });

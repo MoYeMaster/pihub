@@ -7,12 +7,27 @@ import {
 	type DefinitionLink,
 	type Diagnostic,
 	DiagnosticSeverity,
+	type Hover,
 	InsertReplaceEdit,
 	LocationLink,
 	type Position,
 } from "vscode-languageserver-protocol";
 import { inside, projectFile } from "./file-store.ts";
 import { lspPathFromUri } from "./lsp-client.ts";
+
+/** Flattens the LSP hover wire union to bounded display text. */
+export function hoverText(result: Hover | null): string | null {
+	if (!result) return null;
+	// The LSP wire format uses an untagged union for legacy marked strings.
+	const entries = Array.isArray(result.contents) ? result.contents : [result.contents];
+	const text = entries
+		.map((entry) =>
+			typeof entry === "string" ? entry : "language" in entry ? `\`\`\`\n${entry.value}\n\`\`\`` : entry.value,
+		)
+		.join("\n\n")
+		.trim();
+	return text.slice(0, 16000) || null;
+}
 
 export function documentPosition(text: string, offset: number): Position {
 	const before = text.slice(0, offset);

@@ -42,6 +42,7 @@ export const EditorFiles = forgeEditorPlugin.remote("files", {
 			Document,
 			arr(obj({ ...Span, message: str(), severity: oneOf("error", "warning", "info", "hint") })),
 		),
+		hover: method(Document, union([str({ max: 16000 }), nul()])),
 		definition: method(Document, arr(obj({ path: FilePath, line: int({ min: 1 }), column: int({ min: 1 }) }))),
 	},
 });

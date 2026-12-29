@@ -20,12 +20,14 @@ import {
 	type ThingViewProps,
 	useAction,
 	useCollabText,
+	useComponent,
 	useErrorText,
 	useHost,
 	useMessages,
 	usePageSlot,
 } from "@earendil-works/pi-roam/v1/web";
 import {
+	type ComponentType,
 	memo,
 	type ReactNode,
 	type RefObject,
@@ -38,6 +40,7 @@ import {
 import { CommentDrafts, type DraftComments, draftsOf } from "./comment-drafts.ts";
 import { CommentForm, CommentsPanel, useSelectedRange } from "./comments.tsx";
 import { COMMENTS_MAX, type DocumentId, type DocumentKind, DocumentText } from "./contract.ts";
+import { DocumentMarkdownEditor, type DocumentMarkdownEditorProps } from "./contract.web.ts";
 import styles from "./documents.module.css";
 import { DocumentEditing } from "./editing.ts";
 import { type Mark, useCommentHighlights } from "./highlights.ts";
@@ -90,6 +93,7 @@ function Document({
 	// Every change of the text renders the view once: the comments' places and the rendered text follow it.
 	const shown = useShownText(session);
 	const [editing] = usePageSlot(DocumentEditing, document);
+	const Editor = useComponent(DocumentMarkdownEditor);
 	const modes = useMemo(() => slotOf(host, DocumentEditing, document), [host, document]);
 	const [comments] = usePageSlot(CommentDrafts, document);
 	const commentSlot = useMemo(() => slotOf(host, CommentDrafts, document), [host, document]);
@@ -111,8 +115,8 @@ function Document({
 			/>
 		);
 	// Write withdrawn while editing reads the text again; the mode is kept for when it comes back.
-	if (editing && writable && write !== undefined)
-		return <Editing onDone={() => modes.set(false)} panel={panel} text={text} write={write} />;
+	if ((editing ?? Editor !== undefined) && writable && write !== undefined)
+		return <Editing Editor={Editor} onDone={() => modes.set(false)} panel={panel} text={text} write={write} />;
 	return (
 		<Reader
 			comments={comments}
@@ -313,7 +317,9 @@ function Editing({
 	write,
 	panel,
 	onDone,
+	Editor,
 }: {
+	readonly Editor: ComponentType<DocumentMarkdownEditorProps> | undefined;
 	readonly text: OpenText;
 	readonly write: Write;
 	readonly panel: ReactNode;
@@ -338,7 +344,11 @@ function Editing({
 				</Button>
 			</div>
 			{panel}
-			<TextEditor className={styles.source} label={t("source")} language="markdown" text={text} />
+			{Editor ? (
+				<Editor className={styles.source} label={t("source")} text={text} />
+			) : (
+				<TextEditor className={styles.source} label={t("source")} language="markdown" text={text} />
+			)}
 		</div>
 	);
 }

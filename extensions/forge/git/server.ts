@@ -5,7 +5,7 @@ import { callerOfPrincipal, givesTo, thingServer, Things } from "@earendil-works
 import { reachMachine, MachineConnections } from "@earendil-works/pi-roam/v1/server/environments";
 import { placeAccess, placeReachNow } from "@earendil-works/pi-roam/v1/server/files";
 import { nearestDefaults } from "@earendil-works/pi-roam/v1/server/sessions";
-import { DialogueTracking, Kind, ProjectGit, type Input, type ToolEvent } from "./contract.ts";
+import { DialogueTracking, DialogueUpdates, Kind, ProjectGit, type Input, type ToolEvent } from "./contract.ts";
 import { messages } from "./messages.ts";
 import { execute } from "./operations.ts";
 
@@ -23,6 +23,10 @@ export default defineFacet((host) => {
 			};
 		},
 	});
+	host.serve(DialogueUpdates, (_params, self) => {
+		const changed = self.events<boolean>();
+		return { changed, publish: async (value) => { changed.emit(value); return null; } };
+	});
 	host.serve(DialogueTracking, (_params, principal, _access, self) => {
 		const keep = self.registry(MachineConnections);
 		return {
@@ -32,7 +36,9 @@ export default defineFacet((host) => {
 	host.serve(ProjectGit, (at, principal, _access, self) => {
 		const keep = self.registry(MachineConnections);
 		const caller = callerOfPrincipal(principal);
+		const updates = self.get(DialogueUpdates, { workspace: at.workspace });
 		return {
+			changed: updates.changed,
 			query: (input, ctx) => run(at.workspace, caller, keep.value, input, false, ctx, at),
 			apply: (input, ctx) => run(at.workspace, caller, keep.value, input, true, ctx, at),
 		};
@@ -73,7 +79,8 @@ async function track(session: SessionId, caller: Caller, connections: Parameters
 	const key = `${session}:${event.conversation}:${event.first}`;
 	const input = { op: "", path: key, text: "", version: "" };
 	// The tracking dispatch returns before handling any of the ordinary Git operations.
-	const result = await execute(host.env, root.value, input, true, ctx, { tracking: { event, file } }) as { tracked: boolean };
+	const result = await execute(host.env, root.value, input, true, ctx, { tracking: { event, file } }) as { tracked: boolean; changed?: boolean };
+	if (result.changed) await (await ctx.get(DialogueUpdates, { workspace })).publish(true, ctx);
 	return result.tracked;
 }
 
@@ -114,6 +121,7 @@ async function run(workspace: WorkspaceId, caller: Caller, connections: Paramete
 		if (write) busy.add(key);
 		try {
 			const sessions = new Map<string, Promise<boolean>>();
+			const projectOnly = input.op === "dialogue-conversations" || (input.op === "dialogue-list" && input.text === "uncommitted");
 			const canSeeDialogue = (key: string) => {
 				const at = key.indexOf(":");
 				if (at < 1) return Promise.resolve(false);
@@ -124,8 +132,7 @@ async function run(workspace: WorkspaceId, caller: Caller, connections: Paramete
 					visible = things.answerOf({ workspace: session, thing: session, callerKey: callerKeyOf(caller) }, ctx)
 						.then(async (answer) => {
 							if (!answer?.ticks.includes("present")) return false;
-							return input.text !== "uncommitted" || input.op !== "dialogue-list" ||
-								await trackingWorkspace(session, ctx) === workspace;
+							return !projectOnly || await trackingWorkspace(session, ctx) === workspace;
 						});
 					sessions.set(session, visible);
 				}

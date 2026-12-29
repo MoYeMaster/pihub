@@ -1,7 +1,7 @@
 // Creates CodeMirror editors and mounts their styles in a CSP-compatible shadow root.
 
 import { autocompletion, closeBrackets, closeBracketsKeymap, completionKeymap } from "@codemirror/autocomplete";
-import { defaultKeymap, history, historyKeymap } from "@codemirror/commands";
+import { defaultKeymap, history, historyKeymap, indentWithTab } from "@codemirror/commands";
 import {
 	bracketMatching,
 	foldGutter,
@@ -23,7 +23,11 @@ import {
 	type ViewUpdate,
 } from "@codemirror/view";
 import { tags } from "@lezer/highlight";
+import { definitionLink } from "./definition-hover.ts";
 import type { EditorClient } from "./editor-client.ts";
+import { indentGuides } from "./indent-guides.ts";
+import { minimap } from "./minimap.ts";
+import { symbolTooltip } from "./symbol-tooltip.ts";
 
 /** Replaces the language on the live editor without resetting history. */
 export const editorLanguagePart = new Compartment();
@@ -40,6 +44,10 @@ export function editorState(
 		extensions: [
 			EditorState.lineSeparator.of("\n"),
 			editorLanguagePart.of([]),
+			definitionLink,
+			minimap,
+			indentGuides,
+			symbolTooltip(path, client),
 			history(),
 			closeBrackets(),
 			indentOnInput(),
@@ -54,6 +62,7 @@ export function editorState(
 				...historyKeymap,
 				...foldKeymap,
 				...lintKeymap,
+				indentWithTab,
 				...defaultKeymap,
 			]),
 			...styledEditor(path),
@@ -187,6 +196,51 @@ const theme = EditorView.theme({
 		backgroundColor: "var(--semantic-color-background-fill-secondary)",
 		color: "var(--semantic-color-text-secondary)",
 		borderColor: "var(--semantic-color-border-edge)",
+	},
+	".cm-tooltip-autocomplete, .cm-tooltip.cm-completionInfo, .cm-tooltip:has(.forge-symbol-tooltip)": {
+		backgroundColor: "var(--semantic-color-background-surface)",
+		color: "var(--semantic-color-text-primary)",
+		borderRadius: "var(--semantic-dimension-radius-medium)",
+		boxShadow: "var(--semantic-shadow-popup)",
+		padding: "var(--semantic-dimension-space-gap-xx-small)",
+		fontFamily: "var(--semantic-typography-ui-secondary-font-family)",
+		fontSize: "var(--semantic-typography-ui-secondary-font-size)",
+		lineHeight: "var(--semantic-typography-ui-secondary-line-height)",
+	},
+	".cm-tooltip-autocomplete > ul": { font: "inherit" },
+	".cm-tooltip-autocomplete > ul > li": {
+		padding: "4px 8px",
+		borderRadius: "var(--semantic-dimension-radius-small)",
+	},
+	".cm-tooltip-autocomplete > ul > li[aria-selected]": {
+		backgroundColor: "var(--semantic-color-background-fill-selected)",
+		color: "var(--semantic-color-text-primary)",
+	},
+	".cm-completionDetail": { color: "var(--semantic-color-text-secondary)", fontStyle: "normal" },
+	".cm-lineNumbers .cm-gutterElement": { paddingRight: "4px" },
+	".forge-definition-link": {
+		color: "var(--semantic-color-text-link)",
+		textDecoration: "underline",
+		cursor: "pointer",
+	},
+	".cm-line.forge-indent-guides": {
+		backgroundImage:
+			"repeating-linear-gradient(to right, transparent 0 calc(var(--forge-indent-step) - 1px), var(--semantic-color-border-edge) calc(var(--forge-indent-step) - 1px) var(--forge-indent-step))",
+		backgroundPosition: "2px 0",
+		backgroundRepeat: "no-repeat",
+		backgroundSize: "var(--forge-indent-width) 100%",
+	},
+	".forge-symbol-tooltip": {
+		maxWidth: "min(52ch, 78vw)",
+		maxHeight: "min(22rem, 46vh)",
+		overflow: "auto",
+	},
+	".forge-symbol-tooltip > *": { margin: "0", padding: "4px 8px", whiteSpace: "pre-wrap", overflowWrap: "anywhere" },
+	".forge-symbol-tooltip > * + *": { borderBlockStart: "1px solid var(--semantic-color-border-edge)" },
+	".forge-symbol-tooltip > pre": {
+		fontFamily: "var(--semantic-typography-code-primary-font-family)",
+		fontSize: "var(--semantic-typography-code-primary-font-size)",
+		lineHeight: "var(--semantic-typography-code-primary-line-height)",
 	},
 	".cm-activeLine, .cm-activeLineGutter": {
 		backgroundColor: "var(--semantic-color-background-fill-ghost-neutral-hover)",

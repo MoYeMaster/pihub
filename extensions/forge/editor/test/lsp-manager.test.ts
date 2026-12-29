@@ -63,6 +63,9 @@ describe("language server leases", () => {
 			{ range: { start: position, end: position }, message: "second" },
 		]);
 		assert.deepEqual(await manager.diagnostics({ ...input, text: "third" }), []);
+		assert.deepEqual(await manager.hover({ ...input, text: "hover snapshot" }), {
+			contents: { kind: "plaintext", value: "hover snapshot" },
+		});
 		assert.deepEqual(events, ["install .fake", "launch"]);
 		await manager.closeWorkspace(workspacePath);
 		assert.deepEqual(events, ["install .fake", "launch", "dispose"]);

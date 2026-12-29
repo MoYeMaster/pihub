@@ -24,7 +24,7 @@ const commands = {
 	}),
 };
 
-it("places Save left of its file tabs, with no space or actions above the code", async () => {
+it("places Save right of its file tabs with the file breadcrumbs directly above the code", async () => {
 	const page = await componentPage({ builtIns: ["things"] });
 	const client: EditorClient = {
 		read: async () => ({ kind: "file", revision: "one", text: "first()" }),
@@ -39,9 +39,12 @@ it("places Save left of its file tabs, with no space or actions above the code",
 	const tabs = page.screen.getByRole("tablist", { name: "Editor files" });
 	const save = page.screen.getByRole("button", { name: "Save file" });
 	const editor = view.dom.getBoundingClientRect();
-	assert.ok(save.getBoundingClientRect().right <= tabs.getBoundingClientRect().left);
-	assert.equal(editor.top, tabs.parentElement?.getBoundingClientRect().bottom);
-	assert.ok(page.screen.getByRole("button", { name: "Undo" }).getBoundingClientRect().top >= editor.bottom);
+	assert.ok(save.getBoundingClientRect().left >= tabs.getBoundingClientRect().right);
+	const breadcrumb = document.querySelector("[data-forge-editor-breadcrumb]");
+	assert.equal(breadcrumb?.textContent, "main.ts");
+	assert.equal(breadcrumb.getBoundingClientRect().top, tabs.parentElement?.getBoundingClientRect().bottom);
+	assert.equal(editor.top, breadcrumb.getBoundingClientRect().bottom);
+	assert.equal(page.screen.queryByRole("button", { name: "Editor actions" }), null);
 });
 
 it("moves Save into the host's tabs and saves the focused buffer with Mod+S", async () => {
@@ -99,11 +102,35 @@ it("looks up the clicked identifier, not the previous caret, on Mod+click", asyn
 	const mod = /^(Mac|iPhone|iPad|iPod)/.test(navigator.platform) ? "Meta" : "Control";
 	await page.user.keyboard(`{${mod}>}`);
 	await page.user.mouse.move({ x: point.left, y: (point.top + point.bottom) / 2 });
+	await waitFor(() => {
+		const link = view.dom.querySelector(".forge-definition-link");
+		assert.equal(link?.textContent, "def");
+		assert.equal(link?.getAttribute("title"), null);
+	});
+	await page.user.keyboard(`{/${mod}}`);
+	await waitFor(() => assert.equal(view.dom.querySelector(".forge-definition-link"), null));
+	openEditorMenu();
+	assert.equal(page.screen.queryByRole("menuitem", { name: "Go to definition" }), null);
+	await page.user.keyboard("{Escape}");
+	view.contentDOM.dispatchEvent(
+		new MouseEvent("contextmenu", {
+			bubbles: true,
+			composed: true,
+			cancelable: true,
+			button: 2,
+			clientX: point.left,
+			clientY: (point.top + point.bottom) / 2,
+		}),
+	);
+	await page.screen.findByRole("menuitem", { name: "Go to definition" });
+	await page.user.keyboard("{Escape}");
+	await page.user.keyboard(`{${mod}>}`);
 	await page.user.mouse.down();
 	await page.user.mouse.up();
 	await page.user.keyboard(`{/${mod}}`);
 	await viewOf("/second.ts");
-	assert.deepEqual(offsets, [7]);
+	assert.equal(offsets[0], 6);
+	assert.equal(offsets.at(-1), 7);
 });
 
 it("keeps the first tab's undo and redo after following a definition with F12", async () => {
@@ -131,9 +158,11 @@ it("keeps the first tab's undo and redo after following a definition with F12", 
 	assert.equal(target.childElementCount, 0);
 	assert.equal(second.state.selection.main.head, second.state.doc.line(2).from + 2);
 	await page.user.click(await page.screen.findByRole("tab", { name: "main.ts, unsaved changes" }));
-	await page.user.click(await page.screen.findByRole("button", { name: "Undo" }));
+	openEditorMenu();
+	await page.user.click(await page.screen.findByRole("menuitem", { name: "Undo" }));
 	assert.equal((await viewOf("/main.ts")).state.doc.toString(), "first()");
-	await page.user.click(await page.screen.findByRole("button", { name: "Redo" }));
+	openEditorMenu();
+	await page.user.click(await page.screen.findByRole("menuitem", { name: "Redo" }));
 	assert.equal((await viewOf("/main.ts")).state.doc.toString(), "first();");
 	page.render(null);
 });
@@ -167,7 +196,8 @@ it("shows the disk conflict without replacing local text and saves only against 
 	assert.ok(document.querySelector("[data-forge-editor-dirty]"));
 	assert.equal(editor.state.doc.toString(), "local");
 	assert.deepEqual(writes, []);
-	await page.user.click(await page.screen.findByRole("button", { name: "Show diff" }));
+	openEditorMenu();
+	await page.user.click(await page.screen.findByRole("menuitem", { name: "Show diff" }));
 	const diff = await viewOf("/main.ts");
 	assert.equal(diff.state.readOnly, true);
 	assert.equal(diff.dom.querySelector(".cm-deletedChunk")?.textContent, "external");
@@ -196,6 +226,10 @@ it("shows completion and diagnostics for the text and cursor in the open buffer"
 	view.dispatch({ changes: { from: 1, insert: "l" }, selection: { anchor: 2 } });
 	startCompletion(view);
 	await waitFor(() => assert.equal(view.dom.querySelector(".cm-completionLabel")?.textContent, "alpha"));
+	const popup = view.dom.querySelector(".cm-tooltip-autocomplete");
+	assert.ok(popup);
+	assert.notEqual(getComputedStyle(popup).fontFamily, getComputedStyle(view.scrollDOM).fontFamily);
+	assert.notEqual(getComputedStyle(popup).borderRadius, "0px");
 	assert.deepEqual(queries, [{ text: "al", offset: 2 }]);
 	await waitFor(() => assert.equal(diagnosticCount(view.state), 1));
 	page.render(null);
@@ -242,4 +276,77 @@ async function viewOf(path: string): Promise<EditorView> {
 		assert.ok(view, "CodeMirror view attached");
 		return view;
 	});
+}
+
+it("indents and outdents selected lines with Tab and Shift+Tab", async () => {
+	const page = await componentPage({ builtIns: ["things"] });
+	const client: EditorClient = {
+		read: async () => ({ kind: "file", revision: "one", text: "first\nsecond" }),
+		write: async () => ({ kind: "saved", revision: "two" }),
+	};
+	page.render(<ForgeEditor client={client} openRequest={{ path: "/main.ts", id: 1 }} />);
+	const view = await viewOf("/main.ts");
+	view.focus();
+	await page.user.keyboard("{Tab}");
+	assert.equal(view.state.doc.toString(), "  first\nsecond");
+	view.dispatch({ selection: { anchor: 0, head: view.state.doc.length } });
+	await page.user.keyboard("{Tab}");
+	assert.equal(view.state.doc.toString(), "    first\n  second");
+	await page.user.keyboard("{Shift>}{Tab}{/Shift}");
+	assert.equal(view.state.doc.toString(), "  first\nsecond");
+});
+
+it("shows symbol information on hover and scrolls the code with the minimap", async () => {
+	const page = await componentPage({ builtIns: ["things"] });
+	const client: EditorClient = {
+		read: async () => ({
+			kind: "file",
+			revision: "one",
+			text: ["  const first = 1;", ...Array.from({ length: 260 }, (_, i) => `line${i}`)].join("\n"),
+		}),
+		write: async () => ({ kind: "saved", revision: "two" }),
+		hover: async () => "```typescript\nconst first: number\n```\nFirst value. <img src=x>",
+	};
+	page.render(
+		<div style={{ height: "20rem" }}>
+			<ForgeEditor client={client} openRequest={{ path: "/src/main.ts", id: 1 }} />
+		</div>,
+	);
+	const view = await viewOf("/src/main.ts");
+	assert.ok(view.dom.querySelector(".forge-indent-guides"));
+	const point = view.coordsAtPos(9);
+	assert.ok(point);
+	await page.user.mouse.move({ x: point.left, y: (point.top + point.bottom) / 2 });
+	const tooltip = await waitFor(() => {
+		const card = view.dom.querySelector(".forge-symbol-tooltip");
+		assert.equal(card?.querySelector("pre")?.textContent, "const first: number");
+		return card;
+	});
+	assert.match(tooltip?.textContent ?? "", /First value/);
+	assert.equal(tooltip?.querySelector("img"), null);
+	assert.equal(tooltip?.querySelector("button"), null);
+	const map = await waitFor(() => {
+		const canvas = view.dom.querySelector(".forge-minimap canvas");
+		assert.ok(canvas?.getBoundingClientRect().height);
+		return canvas.getBoundingClientRect();
+	});
+	await page.user.mouse.move({ x: map.left + 10, y: map.top + map.height * 0.8 });
+	await page.user.mouse.down();
+	await page.user.mouse.up();
+	await waitFor(() => assert.ok(view.scrollDOM.scrollTop > 500));
+});
+
+function openEditorMenu() {
+	const target = document.querySelector("[data-forge-context-trigger]:not([hidden] *)");
+	assert.ok(target);
+	const box = target.getBoundingClientRect();
+	target.dispatchEvent(
+		new MouseEvent("contextmenu", {
+			bubbles: true,
+			cancelable: true,
+			button: 2,
+			clientX: box.right - 4,
+			clientY: box.bottom - 4,
+		}),
+	);
 }

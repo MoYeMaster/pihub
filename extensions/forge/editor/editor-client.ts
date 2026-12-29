@@ -48,5 +48,6 @@ export type EditorClient = {
 	readonly subscribe?: (path: string, notify: () => void) => () => void;
 	readonly complete?: (query: EditorQuery) => Promise<EditorCompletion | null>;
 	readonly diagnostics?: (query: EditorQuery) => Promise<readonly EditorDiagnostic[]>;
+	readonly hover?: (query: EditorQuery) => Promise<string | null>;
 	readonly definition?: (query: EditorQuery) => Promise<EditorLocation | null>;
 };

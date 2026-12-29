@@ -70,7 +70,6 @@ export function StartDock({ rail, place }: {
       <DockSplitter {...width} zone={zoomed} expand={expand} />
       <div className="forge-ui-start-tabs" data-zone="session">
         {chatClosed && !left.tabs.length && <span>会话</span>}
-        <span className="forge-ui-editor-save-slot" ref={setLeftSaveTarget} />
         <TabStrip label="会话区">
           {!chatClosed && <RegionContextMenu className="forge-ui-tab" render={<div data-selected={!left.active || undefined} />}
             target={{ area: "tab", id: "transcript", name: "聊天", workspace: place, zone: "session" }}
@@ -94,6 +93,7 @@ export function StartDock({ rail, place }: {
         {(left.active || !chatClosed || zoomed === "session") && <TabToolbar zoomed={zoomed === "session"}
           onZoom={() => expand(zoomed === "session" ? undefined : "session")}
           onClose={left.active ? () => left.close(left.active!.id) : chatClosed ? undefined : closeChat}>
+          <span className="forge-ui-editor-save-slot" ref={setLeftSaveTarget} />
           {left.active?.kind === "file" && <ProjectFileActions workspace={place} tab={left.active}
             toggle={() => { if (left.active) left.toggleDiff(left.active.id); }} />}
           {((!left.active && !chatClosed) || isConversationTab(left.active)) && (
@@ -103,7 +103,6 @@ export function StartDock({ rail, place }: {
         </TabToolbar>}
       </div>
       <div className="forge-ui-start-tabs" data-zone="workspace">
-        <span className="forge-ui-editor-save-slot" ref={setRightSaveTarget} />
         {right.tabs.length === 0
           ? <span>工作区</span>
           : <TabStrip label="工作区">
@@ -113,7 +112,8 @@ export function StartDock({ rail, place }: {
         {(right.active || zoomed === "workspace") && <TabToolbar zoomed={zoomed === "workspace"}
           onZoom={() => expand(zoomed === "workspace" ? undefined : "workspace")}
           onClose={right.active ? () => right.close(right.active!.id) : undefined}>
-            {right.active?.kind === "file" && <ProjectFileActions workspace={place} tab={right.active}
+            <span className="forge-ui-editor-save-slot" ref={setRightSaveTarget} />
+          {right.active?.kind === "file" && <ProjectFileActions workspace={place} tab={right.active}
               toggle={() => { if (right.active) right.toggleDiff(right.active.id); }} />}
             {isConversationTab(right.active) && <ChatActions place={place}
               onNew={rightCreation.newSession} onOpen={rightCreation.openSession} />}

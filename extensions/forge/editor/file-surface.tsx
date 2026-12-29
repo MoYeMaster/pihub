@@ -3,9 +3,10 @@
 import { EditorView } from "@codemirror/view";
 import { Button } from "@earendil-works/elanor-react";
 import { lastName } from "@earendil-works/pi-roam/v1";
-import { ErrorLine, useCommand, useMessages, useRegistry } from "@earendil-works/pi-roam/v1/web";
+import { ContextMenu, ErrorLine, useCommand, useMessages, useRegistry } from "@earendil-works/pi-roam/v1/web";
 import { useCallback, useEffectEvent, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { EditorLanguages } from "./contract.web.ts";
+import { definitionModifier, symbolAtPoint, watchDefinitionHover } from "./definition-hover.ts";
 import styles from "./editor.module.css";
 import type { EditorLocation, EditorOpenRequest } from "./editor-client.ts";
 import { GoToEditorDefinition } from "./editor-commands.ts";
@@ -38,6 +39,9 @@ export function FileSurface({
 	const { t } = useMessages(messages);
 	const languages = useRegistry(EditorLanguages);
 	const language = useMemo(() => languageFor(buffer.path, languages ?? []), [buffer.path, languages]);
+	const [contextOffset, setContextOffset] = useState<number>();
+	const [selectedText, setSelectedText] = useState(false);
+	const [clipboardFailed, setClipboardFailed] = useState(false);
 	const [diff, showDiff] = useState(false);
 	const [markdownMode, setMarkdownMode] = useState<"visual" | "source">(
 		location.line === undefined ? "visual" : "source",
@@ -75,8 +79,10 @@ export function FileSurface({
 		const mounted = mountEditor(element, state);
 		buffer.view = mounted.view;
 		mounted.view.contentDOM.addEventListener("click", onCodeClick);
+		const stopHover = watchDefinitionHover(mounted.view, buffer.path, () => buffer.client());
 		if (scroll.current?.doc === state.doc) mounted.view.dispatch({ effects: scroll.current.snapshot });
 		return () => {
+			stopHover();
 			mounted.view.contentDOM.removeEventListener("click", onCodeClick);
 			scroll.current = { doc: mounted.view.state.doc, snapshot: mounted.view.scrollSnapshot() };
 			buffer.view = undefined;
@@ -132,13 +138,40 @@ export function FileSurface({
 	};
 	const onCodeClick = useEffectEvent((event: MouseEvent) => {
 		if (!canDefine || event.button !== 0 || event.shiftKey || event.altKey) return;
-		const mod = /^(Mac|iPhone|iPad|iPod)/.test(navigator.platform) ? event.metaKey : event.ctrlKey;
-		if (!mod) return;
-		const offset = buffer.view?.posAtCoords({ x: event.clientX, y: event.clientY });
-		if (offset === undefined || offset === null) return;
+		if (!definitionModifier(event)) return;
+		const view = buffer.view;
+		const symbol = view && symbolAtPoint(view, event.clientX, event.clientY);
+		if (!symbol) return;
 		event.preventDefault();
-		void definition(offset);
+		void definition(symbol.offset);
 	});
+	const clipboard = async (action: "copy" | "cut" | "paste") => {
+		const view = buffer.view;
+		if (!view) return;
+		const state = view.state;
+		const { from, to } = state.selection.main;
+		setClipboardFailed(false);
+		try {
+			let insert = "";
+			if (action === "paste") insert = (await navigator.clipboard.readText()).replace(/\r\n?/g, "\n");
+			else await navigator.clipboard.writeText(state.sliceDoc(from, to));
+			if (
+				action !== "copy" &&
+				view === buffer.view &&
+				view.state.doc === state.doc &&
+				view.state.selection.eq(state.selection)
+			) {
+				view.dispatch({
+					changes: { from, to, insert },
+					selection: { anchor: from + insert.length },
+					userEvent: `input.${action}`,
+				});
+				view.focus();
+			}
+		} catch {
+			setClipboardFailed(true);
+		}
+	};
 	useCommand(
 		GoToEditorDefinition,
 		active && canDefine && !comparing && !visual
@@ -149,69 +182,149 @@ export function FileSurface({
 	);
 	return (
 		<div className={styles.surface} data-forge-editor-code-visible={active && !visual ? "" : undefined}>
-			{visual ? (
-				active && <MarkdownSurface buffer={buffer} onFallback={fallBackToSource} />
-			) : (
-				<div ref={parent} className={styles.code} data-forge-editor={buffer.path} />
-			)}
-			<div className={styles.actions}>
-				{markdown && (
-					<Button
-						density="compact"
-						hierarchy="tertiary"
-						disabled={comparing}
-						onClick={() => {
-							setMarkdownFallback(false);
-							setMarkdownMode(visual ? "source" : "visual");
-						}}
-					>
-						{t(visual ? "sourceMode" : "visualMode")}
-					</Button>
-				)}
-				<Button
-					density="compact"
-					hierarchy="tertiary"
-					disabled={comparing || !status.undoable}
-					onClick={() => {
-						buffer.undo();
-						buffer.view?.focus();
+			<ContextMenu.Root disabled={!active}>
+				<ContextMenu.Trigger
+					className={styles.editArea}
+					data-forge-context-trigger=""
+					onContextMenu={(event) => {
+						event.stopPropagation();
+						const view = buffer.view;
+						const symbol =
+							view && event.nativeEvent.composedPath().includes(view.contentDOM)
+								? symbolAtPoint(view, event.clientX, event.clientY)
+								: undefined;
+						setContextOffset(symbol?.offset);
+						if (view) {
+							const { from, to } = view.state.selection.main;
+							const anchor = view.posAtCoords({ x: event.clientX, y: event.clientY }, false);
+							if (anchor < from || anchor > to) view.dispatch({ selection: { anchor } });
+						}
+						setSelectedText(view?.state.selection.main.empty === false);
+					}}
+					onKeyDown={(event) => {
+						if (
+							event.defaultPrevented ||
+							(event.key !== "ContextMenu" && !(event.shiftKey && event.key === "F10"))
+						)
+							return;
+						event.preventDefault();
+						event.stopPropagation();
+						const view = buffer.view;
+						const box =
+							view?.coordsAtPos(view.state.selection.main.head) ?? event.currentTarget.getBoundingClientRect();
+						(view?.contentDOM ?? event.currentTarget).dispatchEvent(
+							new MouseEvent("contextmenu", {
+								bubbles: true,
+								cancelable: true,
+								composed: true,
+								button: 2,
+								clientX: box.left,
+								clientY: (box.top + box.bottom) / 2,
+							}),
+						);
 					}}
 				>
-					{t("undo")}
-				</Button>
-				<Button
-					density="compact"
-					hierarchy="tertiary"
-					disabled={comparing || !status.redoable}
-					onClick={() => {
-						buffer.redo();
-						buffer.view?.focus();
-					}}
-				>
-					{t("redo")}
-				</Button>
-				<Button density="compact" hierarchy="tertiary" disabled={!canDiff} onClick={() => showDiff(!comparing)}>
-					{t(comparing ? "edit" : "diff")}
-				</Button>
-				{canDefine && !visual && (
-					<Button density="compact" hierarchy="tertiary" disabled={comparing} onClick={() => void definition()}>
-						{t("definition")}
-					</Button>
-				)}
-				{close && (
-					<Button
-						density="compact"
-						hierarchy="tertiary"
-						disabled={status.saving}
-						onClick={() => {
-							if (status.dirty) setConfirmClose(true);
-							else close(buffer.path);
-						}}
-					>
-						{t("close", lastName(buffer.path))}
-					</Button>
-				)}
-			</div>
+					{!visual && (
+						<div className={styles.breadcrumb} data-forge-editor-breadcrumb="" title={buffer.path}>
+							{buffer.path
+								.split(/[\\/]+/)
+								.filter(Boolean)
+								.slice(-6)
+								.map((part, index) => (
+									<span key={`${index}:${part}`}>{part}</span>
+								))}
+						</div>
+					)}
+					{visual ? (
+						active && <MarkdownSurface buffer={buffer} onFallback={fallBackToSource} />
+					) : (
+						<div ref={parent} className={styles.code} data-forge-editor={buffer.path} />
+					)}
+				</ContextMenu.Trigger>
+				<ContextMenu.Portal>
+					<ContextMenu.Positioner align="start">
+						<ContextMenu.Popup>
+							{!visual && !comparing && (
+								<>
+									<ContextMenu.Item
+										closeOnClick
+										disabled={!selectedText}
+										onClick={() => void clipboard("cut")}
+									>
+										{t("cut")}
+									</ContextMenu.Item>
+									<ContextMenu.Item
+										closeOnClick
+										disabled={!selectedText}
+										onClick={() => void clipboard("copy")}
+									>
+										{t("copy")}
+									</ContextMenu.Item>
+									<ContextMenu.Item closeOnClick onClick={() => void clipboard("paste")}>
+										{t("paste")}
+									</ContextMenu.Item>
+								</>
+							)}
+							{markdown && (
+								<ContextMenu.Item
+									closeOnClick
+									disabled={comparing}
+									onClick={() => {
+										setMarkdownFallback(false);
+										setMarkdownMode(visual ? "source" : "visual");
+									}}
+								>
+									{t(visual ? "sourceMode" : "visualMode")}
+								</ContextMenu.Item>
+							)}
+							<ContextMenu.Item
+								closeOnClick
+								disabled={comparing || !status.undoable}
+								onClick={() => {
+									buffer.undo();
+									buffer.view?.focus();
+								}}
+							>
+								{t("undo")}
+							</ContextMenu.Item>
+							<ContextMenu.Item
+								closeOnClick
+								disabled={comparing || !status.redoable}
+								onClick={() => {
+									buffer.redo();
+									buffer.view?.focus();
+								}}
+							>
+								{t("redo")}
+							</ContextMenu.Item>
+							<ContextMenu.Item closeOnClick disabled={!canDiff} onClick={() => showDiff(!comparing)}>
+								{t(comparing ? "edit" : "diff")}
+							</ContextMenu.Item>
+							{canDefine && !visual && contextOffset !== undefined && (
+								<ContextMenu.Item
+									closeOnClick
+									disabled={comparing}
+									onClick={() => void definition(contextOffset)}
+								>
+									{t("definition")}
+								</ContextMenu.Item>
+							)}
+							{close && (
+								<ContextMenu.Item
+									closeOnClick
+									disabled={status.saving}
+									onClick={() => {
+										if (status.dirty) setConfirmClose(true);
+										else close(buffer.path);
+									}}
+								>
+									{t("close", lastName(buffer.path))}
+								</ContextMenu.Item>
+							)}
+						</ContextMenu.Popup>
+					</ContextMenu.Positioner>
+				</ContextMenu.Portal>
+			</ContextMenu.Root>
 			{status.conflict && (
 				<div className={styles.notice}>
 					<output>
@@ -251,6 +364,7 @@ export function FileSurface({
 					</Button>
 				</div>
 			)}
+			{clipboardFailed && <ErrorLine text={t("clipboardFailed")} />}
 			{status.failure && <ErrorLine text={t(status.failure)} />}
 			{definitionNotice && <output className={styles.notice}>{t(definitionNotice)}</output>}
 			{comparing && <div className={styles.notice}>{t(status.conflict ? "diskDiff" : "localDiff")}</div>}
