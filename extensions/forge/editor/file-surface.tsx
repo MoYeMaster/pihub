@@ -243,7 +243,7 @@ export function FileSurface({
 				</ContextMenu.Trigger>
 				<ContextMenu.Portal>
 					<ContextMenu.Positioner align="start">
-						<ContextMenu.Popup>
+						<ContextMenu.Popup className="forge-ui-popup">
 							{!visual && !comparing && (
 								<>
 									<ContextMenu.Item

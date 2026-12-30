@@ -11,7 +11,7 @@
 
 .editor {
 	height: 100%;
-	color: var(--semantic-color-text-primary);
+	color: var(--forge-text, var(--semantic-color-text-primary));
 }
 
 .editor .panel {
@@ -23,14 +23,17 @@
 }
 
 .header {
+	font: var(--forge-body, var(--semantic-typography-ui-primary));
 	display: flex;
 	flex: none;
 	align-items: center;
 	min-width: 0;
-	border-bottom: 1px solid var(--semantic-color-border-edge);
+	border-bottom: var(--forge-edge, 1px solid var(--semantic-color-border-edge));
 }
 
 .tools {
+	max-inline-size: 60%;
+	overflow-x: auto;
 	display: inline-flex;
 	align-items: center;
 	flex: none;
@@ -47,7 +50,7 @@
 .tab {
 	display: inline-flex;
 	align-items: center;
-	gap: var(--semantic-dimension-space-gap-small);
+	gap: var(--forge-gap, var(--semantic-dimension-space-gap-small));
 	flex: none;
 	white-space: nowrap;
 }
@@ -64,9 +67,9 @@
 	flex: none;
 	flex-wrap: wrap;
 	align-items: center;
-	gap: var(--semantic-dimension-space-gap-small);
+	gap: var(--forge-gap, var(--semantic-dimension-space-gap-small));
 	padding: var(--semantic-dimension-space-gap-small);
-	border-top: 1px solid var(--semantic-color-border-edge);
+	border-top: var(--forge-edge, 1px solid var(--semantic-color-border-edge));
 }
 
 .notice {

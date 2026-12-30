@@ -16,7 +16,7 @@
 	font-size: 0.82em;
 	opacity: 0.9;
 	cursor: pointer;
-	font-variant-numeric: tabular-nums;
+	font-variant-numeric: var(--forge-numbers, tabular-nums);
 }
 
 .badge:hover {
@@ -52,7 +52,7 @@
 }
 
 .tip {
-	font-variant-numeric: tabular-nums;
+	font-variant-numeric: var(--forge-numbers, tabular-nums);
 	white-space: nowrap;
 }
 
@@ -125,9 +125,10 @@
 .report {
 	display: flex;
 	flex-direction: column;
-	gap: 8px;
+	gap: var(--forge-gap, 8px);
 	min-inline-size: 0;
-	font-size: 0.95em;
+	font: var(--forge-body, 0.95em/1.5 system-ui);
+	overflow-x: auto;
 }
 
 .report header {
@@ -137,13 +138,14 @@
 	gap: 8px;
 }
 
+@layer standalone {
 .report select,
 .report input,
 .report button {
-	border: 1px solid rgba(127, 127, 127, 0.4);
+	border: var(--forge-edge, 1px solid var(--semantic-color-border-edge));
 	color: inherit;
 	background: transparent;
-	border-radius: 6px;
+	border-radius: var(--forge-control-radius, 6px);
 	padding: 4px 6px;
 	font: inherit;
 	min-inline-size: 0;
@@ -158,6 +160,7 @@
 	cursor: default;
 }
 
+}
 .controls {
 	display: flex;
 	flex-wrap: wrap;
@@ -245,42 +248,27 @@
 }
 
 .report button.heatCell[data-level="1"] {
-	background: #c8ecd6;
+	background: color-mix(in srgb, var(--forge-success, var(--semantic-color-text-positive)) 25%, var(--semantic-color-background-canvas));
 }
 .report button.heatCell[data-level="2"] {
-	background: #9adcb4;
+	background: color-mix(in srgb, var(--forge-success, var(--semantic-color-text-positive)) 50%, var(--semantic-color-background-canvas));
 }
 .report button.heatCell[data-level="3"] {
-	background: #5fbd8c;
+	background: color-mix(in srgb, var(--forge-success, var(--semantic-color-text-positive)) 75%, var(--semantic-color-background-canvas));
 }
 .report button.heatCell[data-level="4"] {
-	background: #2a8c5c;
+	background: color-mix(in srgb, var(--forge-success, var(--semantic-color-text-positive)) 100%, var(--semantic-color-background-canvas));
 }
 
 .report button.heatCell:hover {
-	outline: 1px solid rgba(35, 164, 112, 0.8);
+	outline: 1px solid var(--forge-focus, var(--semantic-color-focus-ring));
 }
 
 .report button.heatCell[data-active] {
-	outline: 2px solid #23a470;
+	outline: 2px solid var(--forge-accent, var(--semantic-color-text-link));
 	transform: scale(1.15);
 }
 
-.heatTip {
-	position: fixed;
-	z-index: 10000;
-	transform: translate(-50%, -100%);
-	pointer-events: none;
-	white-space: nowrap;
-	padding: 4px 8px;
-	border-radius: 8px;
-	font-size: 12px;
-	font-variant-numeric: tabular-nums;
-	color: var(--semantic-color-text-primary, inherit);
-	background: var(--semantic-color-background-surface, #222);
-	border: 1px solid var(--semantic-color-border-secondary, rgba(127, 127, 127, 0.35));
-	box-shadow: 0 4px 12px rgba(0, 0, 0, 0.18);
-}
 
 .note {
 	opacity: 0.75;
@@ -288,7 +276,7 @@
 }
 
 .error {
-	color: #d9534f;
+	color: var(--forge-error, var(--semantic-color-text-negative));
 	overflow-wrap: anywhere;
 }
 
@@ -300,6 +288,7 @@
 }
 
 .periods {
+	flex-wrap: wrap;
 	display: inline-flex;
 	gap: 4px;
 	margin-inline-start: auto;
@@ -311,26 +300,25 @@
 }
 
 .report button.period[data-on] {
-	background: rgba(35, 164, 112, 0.18);
-	border-color: #23a470;
+	background: var(--forge-active, var(--semantic-color-background-fill-ghost-neutral-active));
+	border-color: var(--forge-accent, var(--semantic-color-text-link));
 }
 
 .report table {
 	border-collapse: collapse;
 	inline-size: 100%;
-	font-variant-numeric: tabular-nums;
+	font-variant-numeric: var(--forge-numbers, tabular-nums);
 	font-size: 0.92em;
 }
 
 .report th,
 .report td {
-	padding: 4px 6px;
-	border: 1px solid rgba(127, 127, 127, 0.3);
+	padding: var(--forge-tight, 4px) var(--forge-gap, 6px);
+	border: var(--forge-edge, 1px solid var(--semantic-color-border-edge));
 	text-align: start;
 	white-space: nowrap;
 }
 
 .report .status {
 	margin: 0;
-	opacity: 0.7;
 }

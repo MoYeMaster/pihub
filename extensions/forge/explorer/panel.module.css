@@ -1,94 +1,14 @@
-.frame {
-	padding: 16px;
-	overflow: auto;
-	height: 100%;
-	box-sizing: border-box;
-	font-size: 14px;
-}
-.frame header,
-.frame footer,
-.frame nav {
-	display: flex;
-	gap: 6px;
-	align-items: center;
-	flex-wrap: wrap;
-	margin-bottom: 10px;
-}
-.frame button,
-.frame input,
-.frame select,
-.frame textarea {
-	border: 1px solid #8886;
-	color: inherit;
-	background: transparent;
-	border-radius: 6px;
-	padding: 6px;
-	font: inherit;
-	min-width: 0;
-}
-.frame button {
-	cursor: pointer;
-	text-align: left;
-	overflow-wrap: anywhere;
-}
-.frame button:hover,
-.frame button[aria-pressed="true"] {
-	background: #5688dc22;
-}
-.frame button:disabled {
-	opacity: 0.5;
-	cursor: default;
-}
-.frame pre,
-.frame textarea {
-	font:
-		14px/1.55 Consolas,
-		monospace;
-	white-space: pre;
-	overflow: auto;
-	tab-size: 4;
-}
-.frame textarea {
-	box-sizing: border-box;
-	display: block;
-	width: 100%;
-	height: 52vh;
-}
-.frame aside {
-	max-height: 69vh;
-	overflow: auto;
-	min-width: 0;
-}
-.frame aside button {
-	display: block;
-	width: 100%;
-	border-color: transparent;
-}
-.frame section {
-	min-width: 0;
-	overflow: auto;
-}
-.frame small {
-	opacity: 0.75;
-	overflow-wrap: anywhere;
-}
-.frame table {
-	border-collapse: collapse;
-}
-.frame td {
-	padding: 5px;
-	border: 1px solid #8885;
-}
-.split {
-	display: grid;
-	grid-template-columns: minmax(180px, 26%) 1fr;
-	gap: 14px;
-}
-@media (max-width: 740px) {
-	.split {
-		grid-template-columns: 1fr;
-	}
-	.frame aside {
-		max-height: 26vh;
+/* Without forge.ui, keep the directory browser and the source editor independently scrollable. */
+@layer standalone {
+	.frame { height: 100%; box-sizing: border-box; overflow: auto; padding: 1rem; }
+	.frame :is(header, nav) { display: flex; flex-wrap: wrap; gap: 0.5rem; }
+	.frame aside { max-height: 26vh; overflow: auto; }
+	.frame aside button { display: block; overflow-wrap: anywhere; }
+	.frame section { min-width: 0; overflow: auto; }
+	.frame textarea { width: 100%; height: 52vh; }
+	.split { display: grid; grid-template-columns: minmax(0, 1fr); gap: 1rem; }
+	@media (min-width: 740px) {
+		.split { grid-template-columns: 26% minmax(0, 1fr); }
+		.frame aside { max-height: 69vh; }
 	}
 }

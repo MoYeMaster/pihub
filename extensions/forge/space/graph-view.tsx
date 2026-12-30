@@ -1,4 +1,5 @@
 // A resource workspace: cards, spatial arrangement and explicit relationships, not freehand drawing.
+import { useConfirmation } from "./feedback.ts";
 import type { MachineId } from "@earendil-works/pi-roam/v1/environments";
 import { ErrorLine, type ThingViewProps, useCommand, useComponent } from "@earendil-works/pi-roam/v1/web";
 import { FilePicker } from "@earendil-works/pi-roam/v1/web/files";
@@ -40,6 +41,7 @@ type Assets = { at: Point; machine: MachineId; folder: string } & (
 );
 
 export function ResourceGraph({ workspace, thing, held }: ThingViewProps<typeof Canvas, ["scene"]>) {
+	const ask = useConfirmation();
 	const { scene } = held.data;
 	const { write, read } = held.can;
 	const edits = useGraphEdits(held);
@@ -516,7 +518,7 @@ export function ResourceGraph({ workspace, thing, held }: ThingViewProps<typeof 
 				)}
 				{menu && (
 					<nav
-						className={css.menu}
+						className={css.menu} data-forge-overlay="menu"
 						data-graph-ui=""
 						aria-label="添加资源节点"
 						style={{
@@ -571,7 +573,7 @@ export function ResourceGraph({ workspace, thing, held }: ThingViewProps<typeof 
 					/>
 				)}
 				{assets?.kind === "upload" && (
-					<div data-graph-ui="" className={css.inspector}>
+					<div data-graph-ui="" data-forge-overlay="inspector" className={css.inspector}>
 						<GraphUpload
 							workspace={workspace}
 							file={assets.file}
@@ -624,8 +626,8 @@ export function ResourceGraph({ workspace, thing, held }: ThingViewProps<typeof 
 				{write && selected.length === 1 && (
 					<button
 						type="button"
-						onClick={() => {
-							if (confirm("移除节点？源文件不会被删除。")) void deleteSelection();
+						onClick={async () => {
+							if (await ask("移除节点？源文件不会被删除。")) void deleteSelection();
 						}}
 					>
 						移除节点

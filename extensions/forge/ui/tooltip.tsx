@@ -1,7 +1,7 @@
 import { Tooltip } from "@earendil-works/elanor-react";
-import type { ReactElement, ReactNode } from "react";
+import type { HoverTipProps } from "./contract.web.ts";
 
-export function HoverTip({ text, children, side }: { text: ReactNode; children: ReactElement; side?: "inline-end" }) {
+export function HoverTip({ text, children, side }: HoverTipProps) {
   return (
     <Tooltip.Root>
       <Tooltip.Trigger render={children} />

@@ -6,12 +6,11 @@ import { join } from "node:path";
 import { it } from "node:test";
 import { fileURLToPath } from "node:url";
 import type { FauxResponseFactory } from "@earendil-works/pi-ai";
-import { BACKGROUND_CONTEXT as context, awaitWithContext, until, withAbortSignal, withTicks } from "@earendil-works/pi-roam/v1";
+import { BACKGROUND_CONTEXT as context, awaitWithContext, withAbortSignal, withTicks, Workspace } from "@earendil-works/pi-roam/v1";
 import { Project } from "@earendil-works/pi-roam/v1/coding";
-import { makeThing, makeWorkspace, OneThing, Things } from "@earendil-works/pi-roam/v1/server";
+import { makeThing, makeWorkspace, Things } from "@earendil-works/pi-roam/v1/server";
 import { nearestDefaults } from "@earendil-works/pi-roam/v1/server/sessions";
-import { SessionDefaultsKind } from "@earendil-works/pi-roam/v1/sessions";
-import { ids, owner, TEST_MODEL_PROVIDER, testHarness, testServer, within } from "@earendil-works/pi-roam/v1/testing";
+import { owner, TEST_MODEL_PROVIDER, testHarness, testServer } from "@earendil-works/pi-roam/v1/testing";
 import { fauxAssistantMessage, fauxText, fauxToolCall } from "@earendil-works/pi-roam/v1/worker";
 import { Kind, ProjectGit, type Input } from "../contract.ts";
 
@@ -63,23 +62,25 @@ it("records native writes from a session worker after an answer or a stop, witho
 	});
 	const person = await owner(server, context);
 	const by = { kind: "person", person: person.person } as const;
-	const location = await server.host.root(async (ctx) => {
+	const { location, workspace, pi } = await server.host.root(async (ctx) => {
 		const things = await ctx.get(Things, {});
 		const pi = await things.pi({}, ctx);
 		const { workspace } = await makeWorkspace(things, Project, { workspace: pi, name: "Git location", input: { folder: server.home }, by }, ctx);
 		const { location } = await nearestDefaults(workspace, ctx);
 		assert.equal(location?.kind, "folder");
-		const defaults = await ctx.get(OneThing, { kind: SessionDefaultsKind.name });
-		const thing = ids.thing(await until(defaults.thing, (id) => id !== "", within("defaults", ctx)), SessionDefaultsKind);
-		const ref = await ctx.get(SessionDefaultsKind.contract, { workspace: pi, thing });
-		const edit = withTicks(ref, "edit");
-		assert.ok(edit);
-		await edit.setFields({ location }, ctx);
-		return location.location;
+		return { location: location.location, workspace, pi };
 	}, context);
 	execFileSync("git", ["init", "--quiet"], { cwd: location.folder });
 	const builtIn = (name: string) => fileURLToPath(new URL(`../../../../apps/roam/plugins/${name}/`, import.meta.url));
 	harness = await testHarness(server, { plugins: [plugin, builtIn("tools"), builtIn("environments"), builtIn("subagents")], location, settings: "agent thing" }, context);
+	// A project worker reads inherited defaults from its session, not directly from the parent project.
+	const session = harness.workspace;
+	const client = await server.client(person, context);
+	await client.root(async (ctx) => {
+		const home = withTicks(await ctx.get(Workspace, { workspace: pi }), "move");
+		assert.ok(home);
+		await home.moveWorkspace({ workspace: session, to: workspace }, ctx);
+	}, context);
 	const metadata = join(location.folder, ".git", "forge-ui-dialogues.json");
 	const saved = (title: string) => {
 		const changes = watch(join(location.folder, ".git"), { signal: AbortSignal.timeout(15_000) });
@@ -98,9 +99,8 @@ it("records native writes from a session worker after an answer or a stop, witho
 		fauxAssistantMessage([fauxToolCall("write", { path: "native.txt", content: "native write\n" })], { stopReason: "toolUse" }),
 		fauxAssistantMessage([fauxText("done")]),
 	]);
-	const client = await server.client(person, context);
 	await client.root(async (ctx) => {
-		const git = await ctx.get(ProjectGit, { workspace: harness!.workspace, ...location });
+		const git = await ctx.get(ProjectGit, { workspace, ...location });
 		const list = { op: "dialogue-list", path: "", text: "", version: "" };
 		assert.deepEqual(JSON.parse(await git.query(list, ctx)).results, []);
 		const changed = Promise.withResolvers<boolean>();
@@ -109,7 +109,15 @@ it("records native writes from a session worker after an answer or a stop, witho
 		try {
 			assert.equal((await harness!.ask("Track a native write", context)).status, "done");
 			assert.equal(await awaitWithContext(changed.promise, bounded), true);
-			assert.equal(JSON.parse(await git.query(list, ctx)).results[0]?.title, "Track a native write");
+			const turn = JSON.parse(await git.query({ ...list, path: `${session}:1` }, ctx)).results[0];
+			assert.equal(turn.title, "Track a native write");
+			assert.ok(turn.last > Number(turn.key.split(":")[2]));
+			const changes = JSON.parse(await git.query({ ...list, text: "uncommitted" }, ctx));
+			assert.equal(changes.results[0]?.key, turn.key);
+			assert.equal(changes.unattributed, 0);
+			const patch = JSON.parse(await git.query({ ...list, op: "dialogue-patch", path: turn.key, text: "native.txt" }, ctx));
+			assert.equal(patch.kind, "ready");
+			assert.match(patch.output, /\+native write/);
 		} finally { sub.stop(); }
 	}, context);
 	assert.deepEqual(harness.results().map(({ tool, isError }) => [tool, isError]), [["write", false]]);
@@ -142,7 +150,7 @@ it("records native writes from a session worker after an answer or a stop, witho
 	const expected = [["Track a native write", 1], ["Track an interrupted run", 1]];
 	assert.deepEqual(await summaries(), expected);
 	const visible = await client.root(async (ctx) => {
-		const git = await ctx.get(ProjectGit, { workspace: harness!.workspace, ...location });
+		const git = await ctx.get(ProjectGit, { workspace, ...location });
 		const list = JSON.parse(await git.query({ op: "dialogue-list", path: "", text: "", version: "" }, ctx)) as {
 			results: { title: string; additions: number; status?: string }[];
 		};
@@ -152,7 +160,6 @@ it("records native writes from a session worker after an answer or a stop, witho
 	assert.deepEqual(harness.errors, []);
 	assert.deepEqual(server.errors, []);
 
-	const workspace = harness.workspace;
 	await client.root(async (ctx) => {
 		const git = await ctx.get(ProjectGit, { workspace, ...location });
 		const list = { op: "dialogue-list", path: "", text: "", version: "" };

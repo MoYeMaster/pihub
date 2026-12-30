@@ -105,7 +105,7 @@
   grid-row: 1;
   display: flex;
   align-items: flex-start;
-  gap: 4px;
+  gap: var(--forge-space-2);
   padding: 7px 10px;
   pointer-events: none;
 }
@@ -113,7 +113,7 @@
 .forge-ui-start-tabs > span {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
+  gap: var(--forge-space-3);
   block-size: 30px;
   padding-inline: 7px;
 }
@@ -133,7 +133,7 @@
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 6px;
+  gap: var(--forge-space-3);
   margin-block-end: 10px;
   color: var(--semantic-color-text-secondary);
 }
@@ -155,7 +155,7 @@
 .forge-ui-title-start {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: var(--forge-space-3);
   margin-inline: 6px;
   pointer-events: auto;
   --app-region: no-drag;
@@ -335,7 +335,7 @@
   min-block-size: var(--semantic-dimension-size-medium);
   margin: 0;
   padding-inline: var(--semantic-dimension-space-padding-small);
-  font: var(--semantic-typography-ui-primary);
+  font: var(--forge-body);
   font-weight: var(--semantic-font-weight-ui-selected);
 }
 .forge-ui-activity-toolbar {
@@ -611,14 +611,14 @@
 .forge-ui-message-tokens {
   margin-block-start: 3px;
   color: var(--semantic-color-text-secondary);
-  font: var(--semantic-typography-ui-secondary);
+  font: var(--forge-label);
   font-variant-numeric: tabular-nums;
 }
 
 .forge-ui-token-tip {
   display: flex;
   flex-direction: column;
-  gap: 2px;
+  gap: var(--forge-space-1);
   font-variant-numeric: tabular-nums;
 }
 
@@ -761,7 +761,7 @@
 .forge-ui-file-directory[data-forge-file-drop] > [data-forge-sidebar-context] > [data-forge-file-header],
 .forge-ui-file-root[data-forge-file-drop] { background: var(--forge-selected); border-radius: var(--forge-control-radius); }
 [data-forge-file-cut] { opacity: 0.55; }
-.forge-ui-file-confirm-actions { display: flex; gap: 6px; justify-content: end; }
+.forge-ui-file-confirm-actions { display: flex; gap: var(--forge-space-3); justify-content: end; }
 .forge-ui-inline-name { min-inline-size: 0; flex: 1; padding: 3px 7px; }
 .forge-ui-inline-name input {
   inline-size: 100%;
@@ -799,7 +799,7 @@
   outline-offset: -1px;
 }
 .forge-ui-root-drop { margin: 4px 8px; padding: 5px 7px; color: var(--semantic-color-text-secondary); }
-.forge-ui-folder-picker { display: flex; flex-direction: column; gap: 8px; }
+.forge-ui-folder-picker { display: flex; flex-direction: column; gap: var(--forge-space-4); }
 .forge-ui-folder-picker > button { justify-content: start; }
 .forge-ui-folder-picker p { margin: 0; }
 .forge-ui-project-status { display: block; margin: 6px; color: var(--semantic-color-text-secondary); }
@@ -886,7 +886,7 @@ button.forge-ui-shortcut {
 .forge-ui-shortcut-empty {
   display: flex;
   align-items: center;
-  gap: 4px;
+  gap: var(--forge-space-2);
   min-block-size: 33px;
   padding-inline: 8px;
   color: var(--semantic-color-text-secondary);
@@ -928,7 +928,7 @@ button.forge-ui-shortcut {
   display: flex;
   align-items: center;
   flex: none;
-  gap: 2px;
+  gap: var(--forge-space-1);
   margin-inline-start: auto;
 }
 
@@ -1012,7 +1012,7 @@ button.forge-ui-shortcut {
   grid-row: 1;
   display: flex;
   align-items: center;
-  gap: 4px;
+  gap: var(--forge-space-2);
   min-inline-size: 0;
   padding-inline: 10px;
 }
@@ -1085,7 +1085,7 @@ button.forge-ui-shortcut {
 .forge-ui-tab button {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: var(--forge-space-3);
   padding: 5px 8px;
   min-inline-size: 0;
   block-size: 29px;
@@ -1169,15 +1169,15 @@ button.forge-ui-shortcut {
   position: absolute;
   grid-area: 2 / 2 / 3 / 3;
   z-index: 2;
-  --forge-float-width: min(640px, calc(100% - 20px));
-  --forge-float-height: min(360px, 56%, calc(100% - 20px));
+  --forge-float-width: min(640px, max(0px, calc(100% - 20px)));
+  --forge-float-height: min(360px, 56%, max(0px, calc(100% - 20px)));
   inset-inline-start: calc(10px + (100% - var(--forge-float-width) - 20px) * var(--forge-float-x));
   inset-block-start: calc(10px + (100% - var(--forge-float-height) - 20px) * var(--forge-float-y));
   inline-size: var(--forge-float-width);
   block-size: var(--forge-float-height);
   border-radius: var(--forge-radius);
   background: var(--forge-panel);
-  box-shadow: var(--semantic-shadow-elevation-large, 0 8px 28px color-mix(in srgb, var(--forge-chrome) 68%, transparent));
+  box-shadow: var(--forge-window-shadow);
 }
 
 .forge-ui-float-header {
@@ -1195,7 +1195,7 @@ button.forge-ui-shortcut {
   gap: 7px;
 }
 
-.forge-ui-float-title svg { inline-size: 16px; block-size: 16px; }
+.forge-ui-float-title svg { inline-size: var(--forge-icon-size); block-size: var(--forge-icon-size); }
 
 .forge-ui-float-handle {
   position: absolute;
@@ -1225,7 +1225,7 @@ button.forge-ui-shortcut {
   border-radius: 999px;
   background: var(--forge-raised);
   color: var(--semantic-color-text-primary);
-  box-shadow: 0 3px 12px color-mix(in srgb, var(--forge-chrome) 65%, transparent);
+  box-shadow: var(--forge-shadow);
   cursor: pointer;
   font: inherit;
 }
@@ -1240,18 +1240,6 @@ button.forge-ui-shortcut {
   border-radius: 4px;
   background: var(--semantic-color-text-secondary);
   opacity: .45;
-}
-
-/* Elanor's Tooltip and Menu use the same surface, edge and popup shadow tokens. */
-:is([role="tooltip"], [data-forge-tooltip], [role="menu"], .forge-ui-popup, .forge-ui-context-card) {
-  background: var(--semantic-color-background-surface);
-  border-color: var(--semantic-color-border-edge);
-  border-radius: var(--forge-control-radius);
-  box-shadow: var(--semantic-shadow-popup);
-}
-
-@media (forced-colors: active) {
-  :is([role="tooltip"], [data-forge-tooltip], [role="menu"], .forge-ui-popup, .forge-ui-context-card) { border-color: CanvasText; }
 }
 
 :is([role="menu"], [role="listbox"]) [role="separator"] { display: none; }
@@ -1269,12 +1257,12 @@ div:has(> [data-command-more="pi.coding.show-all-things"]) { display: none; }
 .forge-ui-preferences,
 .forge-ui-project-picker {
   display: grid;
-  gap: 12px;
+  gap: var(--forge-space-5);
   padding: 12px;
 }
 
-.forge-ui-preferences label { display: flex; align-items: center; gap: 8px; }
-.forge-ui-preferences fieldset { display: grid; gap: 8px; border: 0; padding: 6px 0; }
+.forge-ui-preferences label { display: flex; align-items: center; gap: var(--forge-space-4); }
+.forge-ui-preferences fieldset { display: grid; gap: var(--forge-space-4); border: 0; padding: 6px 0; }
 .forge-ui-project-picker input {
   padding: 8px 12px;
   min-inline-size: 0;
@@ -1354,7 +1342,7 @@ div:has(> [data-command-more="pi.coding.show-all-things"]) { display: none; }
 .forge-ui-settings-up {
   display: inline-flex;
   align-items: center;
-  gap: 4px;
+  gap: var(--forge-space-2);
   padding: 6px 8px;
   border: 0;
   border-radius: var(--forge-control-radius);

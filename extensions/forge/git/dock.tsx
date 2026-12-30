@@ -1,4 +1,4 @@
-import { Tooltip } from "@earendil-works/elanor-react";
+import { IconTip, useFeedback } from "./feedback.tsx";
 import { type SessionId, pathBelow, withAbortSignal } from "@earendil-works/pi-roam/v1";
 import { type ConversationKey, INPUT_ENTRY, saidParts } from "@earendil-works/pi-roam/v1/harness";
 import { AgentConversation, ChatEntry } from "@earendil-works/pi-roam/v1/sessions";
@@ -6,7 +6,7 @@ import type { MachineId } from "@earendil-works/pi-roam/v1/environments";
 import { type ConversationView, type EntryRecord, type LiveState, CheckIcon, ErrorLine, KeyboardArrowDownIcon, Menu, RefreshIcon, createPortal, plugin, useAction, useEvents, useHeld, usePageSlot, useWorkspace } from "@earendil-works/pi-roam/v1/web";
 import { useMainConversation } from "@earendil-works/pi-roam/v1/web/sessions";
 import { useNearestDefaults } from "@earendil-works/pi-roam/v1/web/sessions";
-import { type ReactElement, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ProjectGit } from "./contract.ts";
 import { dialogueAnchor, dialogueAnchorEntries } from "./dialogue-anchor.ts";
 import { type DialogueRead, readDialogue, useDialogueQuery } from "./dialogue-query.ts";
@@ -93,6 +93,7 @@ export function Watch({ workspace }: ProjectScope) {
 		document.addEventListener("visibilitychange", refresh);
 		return () => {
 			dead = true;
+			clearInterval(timer);
 			document.removeEventListener("visibilitychange", refresh);
 		};
 	}, [call, ready, revision, machine, folder, save]);
@@ -108,6 +109,7 @@ export function BranchIcon() {
 }
 
 export function Branch({ workspace, openSettings }: ProjectScope & { openSettings: () => void }) {
+	const feedback = useFeedback();
 	const [repo] = usePageSlot(State, workspace);
 	const [failure, setFailure] = useState<string>();
 	const git = useGit(workspace, repo ?? undefined);
@@ -137,8 +139,8 @@ export function Branch({ workspace, openSettings }: ProjectScope & { openSetting
 					<span>{repo.parentRoot}</span>
 					<span>在「项目设置」中将目录改为仓库根目录后，即可切换分支及管理更改。</span>
 				</div><Menu.Item onClick={openSettings}>打开项目设置…</Menu.Item></> : uninitialized ? <Menu.Item icon={<BranchIcon />} disabled={!repo.writable || git.pending || !git.ready}
-					onClick={() => {
-						if (window.confirm(`在 ${repo.root} 初始化 Git 仓库？不会自动暂存或提交文件。`)) run("init");
+					onClick={async () => {
+						if (await feedback.confirm(`在 ${repo.root} 初始化 Git 仓库？不会自动暂存或提交文件。`)) run("init");
 					}}>初始化 Git 仓库…</Menu.Item> : <>
 					{!repo.branches?.length && <Menu.Item disabled>首次提交后可切换分支</Menu.Item>}
 					{repo.branches?.map((branch) => <Menu.Item key={branch}
@@ -181,10 +183,8 @@ export function Toggle({ workspace, machine, path, active, toggle }: ProjectFile
 	const [repo] = usePageSlot(State, workspace);
 	if (!active && (!repo || repo.empty || repo.parentRoot || repo.machine !== machine || !withinRepo(repo, path))) return null;
 	const label = active ? "返回文件视图" : "查看 Git Diff";
-	return <Tooltip.Root><Tooltip.Trigger render={<button type="button" className="forge-ui-icon" aria-label={label}
-		aria-pressed={active} onClick={toggle}><DiffIcon /></button>} />
-		<Tooltip.Portal><Tooltip.Positioner><Tooltip.Popup data-forge-tooltip="">{label}</Tooltip.Popup></Tooltip.Positioner></Tooltip.Portal>
-	</Tooltip.Root>;
+	return <IconTip label={label}><button type="button" className="forge-ui-icon" aria-label={label}
+		aria-pressed={active} onClick={toggle}><DiffIcon /></button></IconTip>;
 }
 
 export function Diff(props: ProjectFileTarget | (ProjectScope & { change: GitDiff })) {
@@ -223,11 +223,6 @@ export function Diff(props: ProjectFileTarget | (ProjectScope & { change: GitDif
 	</section>;
 }
 
-function IconTip({ label, children }: { label: string; children: ReactElement }) {
-	return <Tooltip.Root><Tooltip.Trigger render={children} /><Tooltip.Portal><Tooltip.Positioner>
-		<Tooltip.Popup data-forge-tooltip="">{label}</Tooltip.Popup>
-	</Tooltip.Positioner></Tooltip.Portal></Tooltip.Root>;
-}
 function UndoIcon() {
 	return <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinejoin="round" aria-hidden="true">
 		<path d="M6 3 2.6 6.2 6 9.4M3.2 6.2h5.3a4.3 4.3 0 1 1 0 8.6H6" />
@@ -395,12 +390,12 @@ function ChangesCard({ summary, openTab, onRevertAll, onRevertFile, pending }: {
 				? <span className={css.changeReverted}>已撤回</span>
 				: <IconTip label="撤回全部更改"><button type="button" className={css.changeOpen}
 					aria-label="撤回全部更改" disabled={pending} onClick={onRevertAll}><UndoIcon /></button></IconTip>}
-			{files.length > 0 && <Tooltip.Root><Tooltip.Trigger render={<button type="button" className={css.changeOpen}
+			{files.length > 0 && <IconTip label="在标签页中查看"><button type="button" className={css.changeOpen}
 				aria-label="在标签页中打开对话更改" onClick={() => openTab(undefined, "对话更改")}>
 				<svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.35" aria-hidden="true">
 					<path d="M6.5 3.5h-3v9h9v-3M9 3.5h3.5V7M12.2 3.8 7.5 8.5" />
 				</svg>
-			</button>} /><Tooltip.Portal><Tooltip.Positioner><Tooltip.Popup data-forge-tooltip="">在标签页中查看</Tooltip.Popup></Tooltip.Positioner></Tooltip.Portal></Tooltip.Root>}
+			</button></IconTip>}
 		</div>
 		{expanded && <div className={css.changeFiles} role="list">
 			{files.map((file) => {
@@ -460,20 +455,20 @@ export function ConversationChanges(props: { root: HTMLElement; session: Session
 function TrackedChanges({ root, session, workspace, open, conversation }: { root: HTMLElement; session: SessionId;
 	workspace: ProjectScope["workspace"]; conversation: ConversationKey;
 	open: (target: { record: string; file?: string; title?: string }) => void }) {
+	const feedback = useFeedback();
 	const { location } = useLocation(workspace);
 	const { talk, ready, changed, bump, revision, pending: busy } = useGit(workspace, location);
 	const [trackingRevision, refreshTracking] = useState(0);
 	useEvents(changed, () => refreshTracking((value) => value + 1));
 	const [reverting, setReverting] = useState<string>();
 	async function revertFromChat(op: string, key: string, text: string, question: string) {
-		if (busy || reverting || !window.confirm(question)) return;
+		if (busy || reverting || !(await feedback.confirm(question))) return;
 		setReverting(key);
-		const data = await talk(op, key, text, "", true);
-		setReverting(undefined);
+		const data = await talk(op, key, text, "", true).finally(() => setReverting(undefined));
 		if (data?.key) {
 			setResults((previous) => ({ ...previous, [key]: data as DialogueSummary }));
 			bump();
-		} else window.alert("撤回失败，请检查当前文件内容后再试。");
+		} else feedback.notify("error", "撤回失败，请检查当前文件内容后再试。");
 	}
 	const targets = useChangeTargets(root, conversation);
 	const identity = `${session}:${conversation}`;
@@ -529,6 +524,7 @@ function TrackedChanges({ root, session, workspace, open, conversation }: { root
 }
 
 export function ConversationDiff({ workspace, record, file }: { workspace: ProjectScope["workspace"]; record: string; file?: string }) {
+	const feedback = useFeedback();
 	const { location } = useLocation(workspace);
 	const git = useGit(workspace, location);
 	const [working, setWorking] = useState(false);
@@ -539,11 +535,14 @@ export function ConversationDiff({ workspace, record, file }: { workspace: Proje
 	const busy = working || !!git.pending;
 	const status = state.kind === "ready" ? state.status : undefined;
 	async function revert(op: string, text: string, question: string) {
-		if (busy || !window.confirm(question)) return;
+		if (busy || !(await feedback.confirm(question))) return;
 		setWorking(true);
 		try {
 			const data = await git.talk(op, record, text, "", true);
-			if (data?.key) git.bump();
+			if (data?.key) {
+				git.bump();
+				feedback.notify("success", "已撤回更改");
+			} else feedback.notify("error", "撤回失败，请检查当前文件内容后再试。");
 		} finally { setWorking(false); }
 	}
 	const revertFile = (path: string) => void revert("dialogue-revert-file", path,
@@ -767,6 +766,7 @@ function DialogueGroup({ record, session, conversation, title, talk, read, writa
 	openConversationDiff?: SidebarProps["openConversationDiff"];
 	onChanged: () => void;
 }) {
+	const feedback = useFeedback();
 	const [open, setOpen] = useState(false);
 	const [busy, setBusy] = useState(false);
 	const [version, setVersion] = useState(0);
@@ -775,14 +775,14 @@ function DialogueGroup({ record, session, conversation, title, talk, read, writa
 	const locked = pending || busy;
 	const canRevert = writable && !record.status;
 	async function act(op: string, text: string, question: string) {
-		if (!canRevert || locked || !window.confirm(question)) return;
+		if (!canRevert || locked || !(await feedback.confirm(question))) return;
 		setBusy(true);
 		try {
 			const result = await talk(op, record.key, text, "", true);
 			if (result?.key) {
 				setVersion((value) => value + 1);
 				onChanged();
-			} else window.alert("撤回失败，请检查当前文件内容后再试。");
+			} else feedback.notify("error", "撤回失败，请检查当前文件内容后再试。");
 		} finally {
 			setBusy(false);
 		}

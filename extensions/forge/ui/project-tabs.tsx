@@ -14,7 +14,7 @@ import { createContext, useCallback, useEffect, useState } from "react";
 import { dockZoomOf, type DockZone } from "./dock-splitter.tsx";
 import { ui } from "./settings.tsx";
 import { TabDraft } from "./tab-draft.tsx";
-import { type ConversationChangeTab, type GitDiff } from "./contract.web.ts";
+import { FeedbackService, type ConversationChangeTab, type GitDiff } from "./contract.web.ts";
 import { RegionContextMenu } from "./context-menu.tsx";
 
 export type ChatFile = { session: SessionId; machine: MachineId; path: string };
@@ -95,6 +95,7 @@ function openProjectTab(host: ReturnType<typeof useHost>, workspace: WorkspaceId
 }
 
 export function useProjectTabs(workspace: WorkspaceId | undefined, zone: DockZone = "workspace") {
+  const feedback = useRegistry(FeedbackService);
   const [state, set] = usePageSlot(ProjectTabs, projectTabsPart(workspace, zone));
   const host = useHost();
   const open = useCallback((tab: ProjectTab) => openProjectTab(host, workspace, zone, tab), [host, workspace, zone]);
@@ -120,9 +121,9 @@ export function useProjectTabs(workspace: WorkspaceId | undefined, zone: DockZon
         ? { kind: "session", id, session, title: "新会话" } : tab) };
     }),
     select: (id: string | null) => set((previous) => ({ ...previous, active: id })),
-    close: (id: string) => {
+    close: async (id: string) => {
       const pane = `[data-forge-editor-place="${CSS.escape(workspace ?? "")}"][data-zone="${zone}"][data-forge-menu-id="${CSS.escape(id)}"]`;
-      if (document.querySelector(`${pane} [data-forge-editor-dirty]`) && !window.confirm("此标签页有未保存的更改。仍要关闭吗？")) return;
+      if (document.querySelector(`${pane} [data-forge-editor-dirty]`) && !(await feedback?.confirm("此标签页有未保存的更改。仍要关闭吗？"))) return;
       set((previous) => {
         const tabs = previous.tabs.filter((tab) => tab.id !== id);
         return { tabs, active: previous.active === id ? tabs.at(-1)?.id ?? null : previous.active };

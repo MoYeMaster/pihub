@@ -1,7 +1,8 @@
 import type { KindName, MessageData, SessionId, ThingId, WorkspaceId } from "@earendil-works/pi-roam/v1";
 import type { MachineId } from "@earendil-works/pi-roam/v1/environments";
+import { plugin } from "@earendil-works/pi-roam/v1/web";
 import type { Pane } from "@earendil-works/pi-roam/v1/web/layout";
-import type { ComponentType } from "react";
+import type { ComponentType, ReactElement, ReactNode } from "react";
 import { ui } from "./plugin.ts";
 
 export type TabActionProps = Pick<Pane, "pane" | "title" | "closable">;
@@ -125,3 +126,21 @@ export type ProjectGitUiEntry = {
     readonly open: (target: Omit<ConversationChangeTab, "workspace">) => void }>;
   readonly ConversationDiff: ComponentType<ConversationChangesTarget>;
 };
+
+/** Shared feedback for Web facets installed as independent plugin sources. */
+export type PanelStateProps = {
+  readonly kind: "loading" | "empty" | "error" | "success";
+  readonly text: string;
+};
+export const PanelState = plugin("forge.ui").component<PanelStateProps>("panel-state-v1");
+
+export type Feedback = {
+  readonly confirm: (text: string) => Promise<boolean>;
+  readonly notify: (kind: "success" | "error", text: string) => void;
+};
+
+/** A page-local service, not a list of third-party callbacks. */
+export const FeedbackService = ui.registry<never, Feedback>("feedback", { version: 1 });
+
+export type HoverTipProps = { text: ReactNode; children: ReactElement; side?: "inline-end" };
+export const TooltipView = plugin("forge.ui").component<HoverTipProps>("tooltip-v1");

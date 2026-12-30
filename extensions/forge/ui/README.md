@@ -41,3 +41,20 @@ Pi Roam 1.12.0 的独立界面插件，名称为 `forge.ui`。从原生 Plugins 
 需要为其他标签添加专属按钮或菜单时，从插件的 `contract.web.ts` 使用 `TabActions` 注册表。贡献项提供唯一 `id`、匹配标签的 `appliesTo` 和绘制操作的 `component`，匹配当前活动标签时会渲染在工具栏右侧。
 
 停用命令为 `pi-roam plugin off forge.ui`。
+
+## Web UI Kit
+
+由 `forge.ui` 的 Web facet 加载 `theme.css` 和 `kit.css`。独立安装的插件按名称解析 Web 组件，不跨插件目录导入实现，也不在 Server 或 Worker 注册 UI 依赖。Pigdev 语言扩展使用 Editor 的显示层。
+
+- 面板根节点标记 `data-forge-panel`，内部 `data-forge-split` 包含 aside 和 section。根据面板可用宽度而非浏览器宽度切换单栏。仅在原生表单面板上使用，不包住富文本编辑器。
+- 独立控件、卡片用 `data-forge-control`、`data-forge-card`。交互状态使用原生 disabled、aria-pressed、aria-busy。
+- 用 Web 的 `plugin("forge.ui").component<PanelStateProps>("panel-state-v1")` 配合 useComponent 获取状态组件；属性见 contract.web.ts。未启用时保留原生 status 或 alert。静态状态可使用 `data-forge-state="empty"` 等标记。
+- 字体用 --forge-body、--forge-caption、--forge-title、--forge-code，数字用 --forge-numbers。容器用 --forge-inset、--forge-gap、--forge-edge、--forge-radius 和 --forge-shadow。独立插件为这些变量提供 Elanor 语义值作为回退。
+
+### 公共交互
+
+- 使用 `FeedbackService`（Web 注册表 `feedback`，版本 1）获取 `confirm(text)` 和 `notify(kind, text)`。确认结果为 Promise，只有明确确认才执行操作。Esc、返回、工作台卸载、同时请求第二个确认均视作取消。成功提示自动消失，错误提示可手动关闭。
+- 普通提示用 `TooltipView`（`tooltip-v1`），多触发器如用量热力图共享一个 Elanor Tooltip.Root。触发器有可读名称，不把必需操作藏在提示中。
+- 右键和下拉菜单沿用 Roam ContextMenu、Menu，弹出卡片用 Popover，内容节点标记 `forge-ui-popup`。使用原组件的 Portal、焦点管理和定位，不手算屏幕坐标。画布内部工具用 `data-forge-overlay`，保留场景内的坐标系。
+- `data-forge-controls` 给已有布局中的表单和表格应用公共控件样式。热力格、颜色块等特殊控件使用 `data-forge-custom` 保持自己的几何尺寸。独立插件的后备布局放在 `@layer standalone`，不覆盖工作台设计。
+- 自研插件以名称和版本使用 Web 契约，保留独立插件源的安装、停用和热更新能力。语言插件不另起 UI。共享代码不要导入其他插件的私有模块。

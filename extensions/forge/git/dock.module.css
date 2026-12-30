@@ -1,18 +1,18 @@
 .branch { max-width: 175px; }
 .branchError { max-width: 200px; font-size: 11px; }
-.badge { width: 6px; height: 6px; flex: 0 0 6px; margin-inline: 4px; border-radius: 50%; background: #8a8f99; }
-.badge[data-git-mark="added"] { background: #49b477; }
-.badge[data-git-mark="deleted"] { background: #e56666; }
-.badge[data-git-mark="modified"] { background: #d7aa47; }
+.badge { width: 6px; height: 6px; flex: 0 0 6px; margin-inline: 4px; border-radius: 50%; background: var(--forge-muted, #8a8f99); }
+.badge[data-git-mark="added"] { background: var(--forge-success, #49b477); }
+.badge[data-git-mark="deleted"] { background: var(--forge-error, #e56666); }
+.badge[data-git-mark="modified"] { background: var(--forge-warning, #d7aa47); }
 .diff { height: 100%; font: inherit; min-width: 0; min-height: 0; display: flex; flex-direction: column; overflow: hidden; }
 .diff > header { display: flex; gap: 8px; align-items: center; padding: 7px 12px; border-bottom: 1px solid var(--semantic-color-border-edge, #8883); }
 .diff > header span { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .diff p { padding: 0 12px; }
 .diff pre { flex: 1; overflow: auto; margin: 0; padding: 8px 12px; tab-size: 4; }
 .diff pre span { display: block; min-width: max-content; }
-.diff [data-line="added"] { background: #1baf5526; }
-.diff [data-line="removed"] { background: #e5515126; }
-.diff [data-line="hunk"] { background: #5786dd25; }
+.diff [data-line="added"] { background: color-mix(in srgb, var(--forge-success, var(--semantic-color-text-positive)) 15%, transparent); }
+.diff [data-line="removed"] { background: color-mix(in srgb, var(--forge-error, var(--semantic-color-text-negative)) 15%, transparent); }
+.diff [data-line="hunk"] { background: color-mix(in srgb, var(--forge-accent, var(--semantic-color-text-link)) 15%, transparent); }
 .diff [data-line="header"] { font-weight: 600; }
 .sidebarHost { display: flex; flex-direction: column; min-width: 0; height: 100%; }
 .parentMenu { display: grid; gap: 5px; max-inline-size: 260px; padding: 6px 9px; overflow-wrap: anywhere; }
@@ -24,16 +24,16 @@
 .changeToggle:not(:disabled):hover, .changeOpen:hover { background: var(--forge-selected, #8882); }
 .changeToggle:disabled { cursor: default; }
 .changeOpen { display: inline-grid; place-items: center; flex: none; inline-size: 24px; block-size: 24px; padding: 0; border: 0; border-radius: var(--forge-control-radius, 8px); background: transparent; color: inherit; cursor: pointer; }
-.changeAdded { color: var(--semantic-color-text-positive, #49b477); font-variant-numeric: tabular-nums; }
-.changeRemoved { color: var(--semantic-color-text-negative, #e56666); font-variant-numeric: tabular-nums; }
+.changeAdded { color: var(--semantic-color-text-positive); font-variant-numeric: var(--forge-numbers, tabular-nums); }
+.changeRemoved { color: var(--semantic-color-text-negative); font-variant-numeric: var(--forge-numbers, tabular-nums); }
 .changeFiles { display: flex; flex-direction: column; gap: 1px; max-block-size: 240px; overflow: auto; margin-block-start: 4px; padding-inline: 4px; }
 .changeFile { display: flex; align-items: center; gap: 7px; inline-size: 100%; min-block-size: 26px; padding: 2px 5px; border: 0; border-radius: var(--forge-control-radius, 8px); background: transparent; color: var(--semantic-color-text-primary, inherit); font: inherit; text-align: start; cursor: pointer; }
 .changeFile:hover { background: var(--forge-selected, #8882); }
-.changeStatus { flex: 0 0 14px; font-weight: 600; font-size: 11px; text-align: center; color: #d7aa47; }
-.changeStatus[data-status="A"] { color: #49b477; }
-.changeStatus[data-status="D"] { color: #e56666; }
+.changeStatus { flex: 0 0 14px; font-weight: 600; font-size: 11px; text-align: center; color: var(--forge-warning, #d7aa47); }
+.changeStatus[data-status="A"] { color: var(--forge-success, #49b477); }
+.changeStatus[data-status="D"] { color: var(--forge-error, #e56666); }
 .changeName { flex: 1; min-inline-size: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.changeCounts { flex: none; font-size: 12px; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.changeCounts { flex: none; font-size: 12px; font-variant-numeric: var(--forge-numbers, tabular-nums); white-space: nowrap; }
 .changeCounts small { color: inherit; }
 /* Structured diff viewer: files, hunks and numbered lines. */
 .patch { flex: 1; min-inline-size: 0; min-block-size: 0; overflow: auto; padding: 10px 12px 18px; font: inherit; }
@@ -43,23 +43,23 @@
 .patchFileHead { display: flex; align-items: center; gap: 7px; min-block-size: 34px; padding: 5px 10px; border-block-end: 1px solid var(--semantic-color-border-edge, #8883); background: var(--forge-raised, #8881); }
 .patchFileHead strong { flex: 1; min-inline-size: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 500; }
 .patchFileHead small { min-inline-size: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--semantic-color-text-secondary, inherit); }
-.patchStatus { display: inline-grid; place-items: center; flex: none; inline-size: 20px; block-size: 20px; border-radius: 6px; color: #d7aa47; background: color-mix(in srgb, currentColor 16%, transparent); font-size: 11px; font-weight: 600; }
-.patchStatus[data-status="A"] { color: #49b477; }
-.patchStatus[data-status="D"] { color: #e56666; }
-.patchStatus[data-status="R"] { color: #6e9bea; }
-.patchFileCounts { display: inline-flex; flex: none; gap: 6px; font-size: .9em; font-variant-numeric: tabular-nums; }
+.patchStatus { display: inline-grid; place-items: center; flex: none; inline-size: 20px; block-size: 20px; border-radius: var(--forge-control-radius, 6px); color: var(--forge-warning, #d7aa47); background: color-mix(in srgb, currentColor 16%, transparent); font-size: 11px; font-weight: 600; }
+.patchStatus[data-status="A"] { color: var(--forge-success, #49b477); }
+.patchStatus[data-status="D"] { color: var(--forge-error, #e56666); }
+.patchStatus[data-status="R"] { color: var(--forge-accent, #6e9bea); }
+.patchFileCounts { display: inline-flex; flex: none; gap: 6px; font-size: .9em; font-variant-numeric: var(--forge-numbers, tabular-nums); }
 .patchBinary { padding: 10px; color: var(--semantic-color-text-secondary, inherit); }
 .patchHunk + .patchHunk { border-block-start: 1px solid var(--semantic-color-border-edge, #8883); }
-.patchHunkHead { padding: 3px 6px 3px 10px; background: color-mix(in srgb, #5786dd 13%, transparent); color: var(--semantic-color-text-secondary, inherit); font: .85em ui-monospace, Consolas, monospace; }
+.patchHunkHead { padding: 3px 6px 3px 10px; background: color-mix(in srgb, var(--forge-accent, #5786dd) 13%, transparent); color: var(--semantic-color-text-secondary, inherit); font: .85em var(--forge-mono, ui-monospace), Consolas, monospace; }
 .patchRows { overflow: auto; scrollbar-width: thin; padding-block: 3px; }
 .patchRow { display: grid; grid-template-columns: 44px 44px 18px minmax(max-content, 1fr); align-items: stretch; min-inline-size: max-content; min-block-size: 23px; line-height: 23px; }
 .patchRow code { padding-inline: 4px 12px; font: 12.5px/23px ui-monospace, Consolas, "SFMono-Regular", monospace; white-space: pre; tab-size: 4; color: var(--semantic-color-text-primary, inherit); }
-.patchOld, .patchNew { padding-inline: 7px; text-align: end; color: var(--semantic-color-text-secondary, #888); font: 11.5px/23px ui-monospace, Consolas, monospace; opacity: .72; user-select: none; }
+.patchOld, .patchNew { padding-inline: 7px; text-align: end; color: var(--semantic-color-text-secondary, #888); font: 11.5px/23px var(--forge-mono, ui-monospace), Consolas, monospace; opacity: .72; user-select: none; }
 .patchOld { border-inline-end: 1px solid color-mix(in srgb, currentColor 14%, transparent); }
-.patchSign { text-align: center; font: 12.5px/23px ui-monospace, Consolas, monospace; color: var(--semantic-color-text-secondary, #888); user-select: none; }
-.patchRow[data-kind="add"] { background: color-mix(in srgb, #2da961 18%, transparent); }
+.patchSign { text-align: center; font: 12.5px/23px var(--forge-mono, ui-monospace), Consolas, monospace; color: var(--semantic-color-text-secondary, #888); user-select: none; }
+.patchRow[data-kind="add"] { background: color-mix(in srgb, var(--forge-success, #2da961) 18%, transparent); }
 .patchRow[data-kind="add"] .patchSign, .patchRow[data-kind="add"] code { color: var(--semantic-color-text-primary, #b9e6c8); }
-.patchRow[data-kind="remove"] { background: color-mix(in srgb, #db5959 18%, transparent); }
+.patchRow[data-kind="remove"] { background: color-mix(in srgb, var(--forge-error, #db5959) 18%, transparent); }
 .patchRow[data-kind="remove"] .patchSign, .patchRow[data-kind="remove"] code { color: var(--semantic-color-text-primary, #f0baba); }
 .patchRow[data-kind="note"] { color: var(--semantic-color-text-secondary, #888); font-style: italic; }
 .patchRow[data-kind="note"] code { color: inherit; font-style: italic; }
@@ -67,8 +67,8 @@
 .diff > header .patchRevert { margin-inline-start: 4px; }
 .patchRevert { display: inline-flex; align-items: center; gap: 4px; flex: none; min-block-size: 24px; padding: 2px 8px; border: 1px solid var(--semantic-color-border-edge, #8883); border-radius: var(--forge-control-radius, 8px); background: transparent; color: inherit; font: inherit; font-size: .86em; cursor: pointer; white-space: nowrap; }
 .patchRevert:not(:disabled):hover { background: var(--semantic-color-background-fill-secondary-hover, var(--forge-selected, #8882)); }
-.patchRevert:disabled { opacity: .5; cursor: default; }
-.patchReverted { flex: none; padding: 1px 6px; border-radius: 6px; font-size: .85em; color: var(--semantic-color-text-secondary, inherit); background: var(--forge-raised, #8882); white-space: nowrap; }
+.patchRevert:disabled { opacity: var(--forge-disabled, .5); cursor: default; }
+.patchReverted { flex: none; padding: 1px 6px; border-radius: var(--forge-control-radius, 6px); font-size: .85em; color: var(--semantic-color-text-secondary, inherit); background: var(--forge-raised, #8882); white-space: nowrap; }
 .patchFile[data-reverted] > .patchFileHead strong { opacity: .68; }
 .patchHunk[data-reverted] .patchRows { opacity: .52; }
 .patchHunkHead { display: flex; align-items: center; gap: 8px; overflow: hidden; }
@@ -76,45 +76,52 @@
 /* Chat summary revert buttons and hover card for partial hunk revert. */
 .changeRevertAll { display: inline-flex; align-items: center; gap: 4px; flex: none; min-block-size: 24px; padding: 2px 7px; border: 1px solid var(--semantic-color-border-edge, #8883); border-radius: var(--forge-control-radius, 8px); background: transparent; color: inherit; font: inherit; font-size: .86em; cursor: pointer; }
 .changeRevertAll:not(:disabled):hover, .changeFileRevert:not(:disabled):hover { background: var(--forge-selected, #8882); }
-.changeRevertAll:disabled, .changeFileRevert:disabled { opacity: .5; cursor: default; }
+.changeRevertAll:disabled, .changeFileRevert:disabled { opacity: var(--forge-disabled, .5); cursor: default; }
 .changeReverted, .changeFileReverted { flex: none; color: var(--semantic-color-text-secondary, inherit); font-size: .86em; }
 .changeFileRow { display: flex; align-items: center; gap: 3px; min-inline-size: 0; border-radius: var(--forge-control-radius, 8px); }
 .changeFileRow:hover { background: var(--forge-selected, #8882); }
 .changeFileRow .changeFile { flex: 1; min-inline-size: 0; }
 .changeFileRow .changeFile:hover { background: transparent; }
-.changeFileRevert { display: inline-flex; align-items: center; gap: 3px; flex: none; min-block-size: 22px; padding: 1px 5px; border: 0; border-radius: 6px; background: transparent; color: inherit; font: inherit; font-size: .82em; cursor: pointer; }
+.changeFileRevert { display: inline-flex; align-items: center; gap: 3px; flex: none; min-block-size: 22px; padding: 1px 5px; border: 0; border-radius: var(--forge-control-radius, 6px); background: transparent; color: inherit; font: inherit; font-size: .82em; cursor: pointer; }
 .patchHunk { position: relative; }
-.hunkRevertCard { position: absolute; inset-block-start: 3px; inset-inline-end: 7px; z-index: 3; display: flex; padding: 3px; border: 1px solid var(--semantic-color-border-edge, #8883); border-radius: var(--forge-control-radius, 8px); background: var(--forge-raised, #242424); box-shadow: 0 4px 12px #0004; opacity: 0; visibility: hidden; translate: 0 2px; transition: opacity 120ms ease, translate 120ms ease; }
-.patchHunk:hover > .hunkRevertCard, .patchHunk:focus-within > .hunkRevertCard { opacity: 1; visibility: visible; translate: 0 0; }
-.hunkRevertCard .patchRevert { min-block-size: 22px; padding: 1px 8px; border: 0; }
-@media (hover: none) {
-  .hunkRevertCard { position: static; display: inline-flex; opacity: 1; visibility: visible; margin: 2px 7px; translate: 0 0; box-shadow: none; }
-}
-/* Diff undo controls are icon-only. Hunk undo appears in a small card beside the pointer. */
+/* Allow keyboard focus to reveal the same control as hover. */
 .patchRevertIcon { display: inline-grid; place-items: center; flex: none; inline-size: 28px; block-size: 28px; padding: 0; border: 1px solid var(--semantic-color-border-edge, #8883); border-radius: var(--forge-control-radius, 8px); background: transparent; color: inherit; cursor: pointer; }
 .patchRevertIcon:not(:disabled):hover { background: var(--semantic-color-background-fill-secondary-hover, var(--forge-selected, #8882)); }
-.patchRevertIcon:disabled { opacity: .5; cursor: default; }
-.hunkRevertCard { position: fixed; inset: auto; z-index: 30; display: flex; padding: 3px; border: 1px solid var(--semantic-color-border-edge, #8883); border-radius: var(--forge-control-radius, 8px); background: var(--forge-raised, #242424); box-shadow: 0 4px 12px #0004; opacity: 1; visibility: visible; translate: none; transition: none; }
+.patchRevertIcon:disabled { opacity: var(--forge-disabled, .5); cursor: default; }
 .hunkRevertCard .patchRevertIcon { inline-size: 24px; block-size: 24px; border: 0; }
-/* Final placement: every code block shows its icon card at the same right-side, vertically centered spot. */
-.hunkRevertCard { position: absolute; inset-block-start: 50%; inset-inline-end: 10px; inset-block-end: auto; inset-inline-start: auto; z-index: 4; opacity: 0; visibility: hidden; translate: 0 -50%; transition: opacity 120ms ease; }
-.patchHunk:hover > .hunkRevertCard, .patchHunk:focus-within > .hunkRevertCard { opacity: 1; visibility: visible; }
+.hunkRevertCard {
+  position: absolute;
+  inset-block-start: 50%;
+  inset-inline-end: 10px;
+  z-index: 4;
+  display: flex;
+  padding: 3px;
+  border: var(--forge-edge, 1px solid var(--semantic-color-border-edge));
+  border-radius: var(--forge-control-radius, 8px);
+  background: var(--forge-raised, var(--semantic-color-background-fill-secondary));
+  box-shadow: var(--forge-shadow, var(--semantic-shadow-popup));
+  opacity: 0;
+  pointer-events: none;
+  translate: 0 -50%;
+  transition: opacity 120ms ease;
+}
+.patchHunk:is(:hover, :focus-within) > .hunkRevertCard { opacity: 1; pointer-events: auto; }
 .changeFileRevert { inline-size: 24px; block-size: 24px; padding: 0; justify-content: center; border-radius: var(--forge-control-radius, 8px); }
 @media (hover: none) {
-  .hunkRevertCard { position: static; display: inline-flex; opacity: 1; visibility: visible; translate: none; margin: 2px 7px; }
+  .hunkRevertCard { position: static; display: inline-flex; opacity: 1; pointer-events: auto; translate: none; margin: 2px 7px; }
 }
-.patchHunk:hover > .hunkRevertCard, .patchHunk:focus-within > .hunkRevertCard { translate: 0 -50%; }
+
 
 /* Conversation-level uncommitted changes in the Changes activity; metrics follow the source-control sidebar. */
 .changesBrowser {
-	--git-control: calc(var(--semantic-dimension-size-small) + var(--semantic-dimension-space-gap-x-small));
-	--git-row: calc(var(--semantic-dimension-size-small) + var(--semantic-dimension-space-padding-small));
-	--git-gutter: var(--semantic-dimension-space-padding-small);
-	--git-inset: var(--semantic-dimension-space-padding-x-small);
-	--git-icon: var(--semantic-dimension-size-x-small);
-	--git-tool: var(--semantic-dimension-size-small);
+	--git-control: var(--forge-tree-control, calc(var(--semantic-dimension-size-small) + var(--semantic-dimension-space-gap-x-small)));
+	--git-row: var(--forge-tree-row, calc(var(--semantic-dimension-size-small) + var(--semantic-dimension-space-padding-small)));
+	--git-gutter: var(--forge-tree-indent, var(--semantic-dimension-space-padding-small));
+	--git-inset: var(--forge-tree-inset, var(--semantic-dimension-space-padding-x-small));
+	--git-icon: var(--forge-tree-icon, var(--semantic-dimension-size-x-small));
+	--git-tool: var(--forge-tree-tool, var(--semantic-dimension-size-small));
 	--git-radius: var(--forge-control-radius, var(--semantic-dimension-radius-medium));
-	--git-hover: var(--semantic-color-background-fill-ghost-neutral-hover);
+	--git-hover: var(--forge-selected, var(--semantic-color-background-fill-ghost-neutral-hover));
 	--change-level-indent: var(--git-gutter);
 	display: flex;
 	flex: 1 1 auto;
@@ -122,19 +129,19 @@
 	min-block-size: 0;
 	min-inline-size: 0;
 	block-size: 100%;
-	font: var(--semantic-typography-ui-secondary);
+	font: var(--forge-label, var(--semantic-typography-ui-secondary));
 	color: var(--semantic-color-text-primary);
 }
-.browserBar { display: flex; align-items: center; gap: var(--semantic-dimension-space-gap-x-small); flex: none; block-size: var(--git-row); padding-inline: var(--git-gutter); color: var(--semantic-color-text-secondary); font: var(--semantic-typography-ui-tertiary); font-weight: var(--semantic-font-weight-ui-emphasis); }
+.browserBar { display: flex; align-items: center; gap: var(--semantic-dimension-space-gap-x-small); flex: none; block-size: var(--git-row); padding-inline: var(--git-gutter); color: var(--semantic-color-text-secondary); font: var(--forge-caption, var(--semantic-typography-ui-tertiary)); font-weight: var(--semantic-font-weight-ui-emphasis); }
 .browserBar > span { flex: 1; min-inline-size: 0; }
 .browserBar button { display: inline-grid; place-items: center; flex: none; inline-size: var(--git-tool); block-size: var(--git-tool); padding: 0; border: 0; border-radius: var(--git-radius); background: transparent; color: inherit; cursor: pointer; }
 .browserBar button:not(:disabled):hover { background: var(--git-hover); }
-.browserBar button:disabled { cursor: default; opacity: var(--semantic-number-opacity-disabled); }
+.browserBar button:disabled { cursor: default; opacity: var(--forge-disabled, var(--semantic-number-opacity-disabled)); }
 .browserList { display: flex; flex-direction: column; gap: 1px; flex: 1; min-block-size: 0; overflow: auto; padding-block: var(--git-inset) 12px; }
 .panelNote { padding: var(--git-inset) var(--git-gutter); color: var(--semantic-color-text-secondary); }
 .conversationGroup, .turnGroup { min-inline-size: 0; border-radius: var(--git-radius); }
-.conversationGroup { font: var(--semantic-typography-ui-secondary); font-weight: var(--semantic-font-weight-ui-emphasis); }
-.turnGroup { font: var(--semantic-typography-ui-tertiary); font-weight: var(--semantic-font-weight-ui-emphasis); color: var(--semantic-color-text-secondary); }
+.conversationGroup { font: var(--forge-label, var(--semantic-typography-ui-secondary)); font-weight: var(--semantic-font-weight-ui-emphasis); }
+.turnGroup { font: var(--forge-caption, var(--semantic-typography-ui-tertiary)); font-weight: var(--semantic-font-weight-ui-emphasis); color: var(--semantic-color-text-secondary); }
 .turnList { display: flex; flex-direction: column; gap: 1px; margin-inline-start: var(--change-level-indent); }
 .groupHeader { display: flex; align-items: center; gap: 2px; min-inline-size: 0; }
 .conversationGroup > .groupHeader { block-size: var(--git-row); }
@@ -144,28 +151,28 @@
 .groupToggle svg { inline-size: var(--git-icon); block-size: var(--git-icon); flex: none; transition: rotate 120ms ease; }
 .groupToggle[aria-expanded="true"] > svg { rotate: 90deg; }
 .groupName { flex: 1 1 auto; min-inline-size: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.groupCounts { display: inline-flex; align-items: center; gap: var(--semantic-dimension-space-gap-x-small); flex: none; font: var(--semantic-typography-ui-tertiary); font-weight: var(--semantic-font-weight-ui-emphasis); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.groupCounts { display: inline-flex; align-items: center; gap: var(--semantic-dimension-space-gap-x-small); flex: none; font: var(--forge-caption, var(--semantic-typography-ui-tertiary)); font-weight: var(--semantic-font-weight-ui-emphasis); font-variant-numeric: var(--forge-numbers, tabular-nums); white-space: nowrap; }
 .groupHeader .changeOpen { display: inline-grid; place-items: center; flex: none; inline-size: var(--git-tool); block-size: var(--git-tool); padding: 0; border: 0; border-radius: var(--git-radius); background: transparent; color: inherit; cursor: pointer; }
 .groupHeader .changeOpen:not(:disabled):hover { background: var(--git-hover); }
-.groupHeader .changeOpen:disabled { cursor: default; opacity: var(--semantic-number-opacity-disabled); }
+.groupHeader .changeOpen:disabled { cursor: default; opacity: var(--forge-disabled, var(--semantic-number-opacity-disabled)); }
 .groupHeader .changeOpen svg, .changeFileRow .changeOpen svg { inline-size: var(--git-icon); block-size: var(--git-icon); }
 .groupFiles { display: flex; flex-direction: column; gap: 1px; margin-block: 0 var(--git-inset); margin-inline-start: var(--change-level-indent); }
-.fileBlock { min-inline-size: 0; font: var(--semantic-typography-ui-secondary); color: var(--semantic-color-text-primary); }
+.fileBlock { min-inline-size: 0; font: var(--forge-label, var(--semantic-typography-ui-secondary)); color: var(--semantic-color-text-primary); }
 .fileToggle { display: flex; align-items: center; gap: var(--semantic-dimension-space-gap-x-small); flex: 1; min-inline-size: 0; block-size: var(--git-row); padding: 0 var(--git-inset); overflow: hidden; border: 0; border-radius: var(--git-radius); background: transparent; color: inherit; font: inherit; text-align: start; cursor: pointer; }
 .fileToggle:not(:disabled):hover { background: var(--git-hover); }
 .fileToggle svg { inline-size: var(--git-icon); block-size: var(--git-icon); flex: none; transition: rotate 120ms ease; }
 .fileToggle[aria-expanded="true"] > svg { rotate: 90deg; }
-.fileBlock .changeStatus { flex: 0 0 var(--git-icon); font: var(--semantic-typography-ui-tertiary); font-weight: var(--semantic-font-weight-ui-emphasis); }
-.fileBlock .changeCounts { font: var(--semantic-typography-ui-tertiary); font-variant-numeric: tabular-nums; }
+.fileBlock .changeStatus { flex: 0 0 var(--git-icon); font: var(--forge-caption, var(--semantic-typography-ui-tertiary)); font-weight: var(--semantic-font-weight-ui-emphasis); }
+.fileBlock .changeCounts { font: var(--forge-caption, var(--semantic-typography-ui-tertiary)); font-variant-numeric: var(--forge-numbers, tabular-nums); }
 .changeFileRow .changeOpen { display: inline-grid; place-items: center; flex: none; inline-size: var(--git-tool); block-size: var(--git-tool); padding: 0; border: 0; border-radius: var(--git-radius); background: transparent; color: inherit; cursor: pointer; }
 .changeFileRow .changeOpen:not(:disabled):hover { background: var(--git-hover); }
-.changeFileRow .changeOpen:disabled { cursor: default; opacity: var(--semantic-number-opacity-disabled); }
-.fileDiff { margin-block: 2px var(--git-gutter); margin-inline: calc(-2 * var(--change-level-indent)) 0; border: 1px solid var(--semantic-color-border-edge); border-radius: var(--git-radius); max-block-size: 360px; overflow: auto; font: var(--semantic-typography-ui-tertiary); }
+.changeFileRow .changeOpen:disabled { cursor: default; opacity: var(--forge-disabled, var(--semantic-number-opacity-disabled)); }
+.fileDiff { margin-block: 2px var(--git-gutter); margin-inline: calc(-2 * var(--change-level-indent)) 0; border: 1px solid var(--semantic-color-border-edge); border-radius: var(--git-radius); max-block-size: 360px; overflow: auto; font: var(--forge-caption, var(--semantic-typography-ui-tertiary)); }
 .fileDiff > .patch { padding: 0; overflow: visible; }
 .fileDiff .patchFile { margin: 0; border: 0; border-radius: 0; }
 .fileDiff .patchFileHead { display: none; }
-.fileDiff .patchHunkHead { padding-inline: var(--git-inset); font: var(--semantic-typography-ui-tertiary); }
+.fileDiff .patchHunkHead { padding-inline: var(--git-inset); font: var(--forge-caption, var(--semantic-typography-ui-tertiary)); }
 .fileDiff .patchRow { min-block-size: 1.35rem; line-height: 1.35rem; }
-.fileDiff .patchRow code { font: var(--semantic-typography-ui-tertiary); font-family: ui-monospace, Consolas, monospace; line-height: 1.35rem; }
-.fileDiff .patchOld, .fileDiff .patchNew, .fileDiff .patchSign { font: var(--semantic-typography-ui-tertiary); font-family: ui-monospace, Consolas, monospace; line-height: 1.35rem; }
+.fileDiff .patchRow code { font: var(--forge-caption, var(--semantic-typography-ui-tertiary)); font-family: var(--forge-mono, ui-monospace), Consolas, monospace; line-height: 1.35rem; }
+.fileDiff .patchOld, .fileDiff .patchNew, .fileDiff .patchSign { font: var(--forge-caption, var(--semantic-typography-ui-tertiary)); font-family: var(--forge-mono, ui-monospace), Consolas, monospace; line-height: 1.35rem; }
 

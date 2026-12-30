@@ -1,9 +1,13 @@
+import { plugin, useRegistry } from "@earendil-works/pi-roam/v1/web";
 import { useCapture } from "./focus.ts";
 import { useEffect, useRef, useState } from "react";
 import { Markdown } from "@earendil-works/elanor-markdown/react";
 import type { Props } from "./web.tsx";
 import { csvRows } from "./csv.ts";
 import css from "./panel.module.css";
+
+// This standalone source only needs the confirmation member of forge.ui's Web contract.
+const Feedback = plugin("forge.ui").registry<never, { confirm: (text: string) => Promise<boolean> }>("feedback", { version: 1 });
 
 type Tab = {
 	path: string;
@@ -18,6 +22,7 @@ type Row = { name: string; kind: string };
 type Hit = { key: string; line: number; fragment: string };
 const pathOf = (dir: string, name: string) => (dir ? dir + "/" + name : name);
 export function Panel({ workspace, call, pending, writable }: Props) {
+	const ask = useRegistry(Feedback)?.confirm ?? window.confirm.bind(window);
 	const [dir, cd] = useState(""),
 		[root, locate] = useState(""),
 		[rows, list] = useState<Row[]>([]);
@@ -90,14 +95,14 @@ export function Panel({ workspace, call, pending, writable }: Props) {
 		if (line)
 			setTimeout(() => {
 				const el = input.current;
-				if (!el) return;
+				if (!el || el.dataset.path !== path) return;
 				const offset = el.value
 					.split("\n")
 					.slice(0, line - 1)
 					.reduce((n, l) => n + l.length + 1, 0);
 				el.focus();
 				el.setSelectionRange(offset, offset);
-				el.scrollTop = (line - 1) * 21;
+				el.scrollTop = (line - 1) * (Number.parseFloat(getComputedStyle(el).lineHeight) || 21);
 			}, 100);
 	}
 	useEffect(() => {
@@ -168,7 +173,7 @@ export function Panel({ workspace, call, pending, writable }: Props) {
 							onChange={(e) => replace(e.target.value)}
 						/>
 						<button
-							disabled={!query || !tab.draft.includes(query)}
+							disabled={pending || !query || !tab.draft.includes(query)}
 							onClick={() => {
 								patch(key, { draft: tab.draft.split(query).join(replacement) });
 								view(false);
@@ -180,11 +185,11 @@ export function Panel({ workspace, call, pending, writable }: Props) {
 					</>
 				)}
 			</header>
-			<div className={css.split}>
+			<div className={css.split} data-forge-split="">
 				<aside>
 					{writable && (
 						<header>
-							<input placeholder="新名称" value={name} onChange={(e) => rename(e.target.value)} />
+							<input aria-label="新名称" placeholder="新名称" value={name} onChange={(e) => rename(e.target.value)} />
 							<button disabled={pending || !name} onClick={() => create("new")}>
 								新建文件
 							</button>
@@ -198,6 +203,7 @@ export function Panel({ workspace, call, pending, writable }: Props) {
 							<button onClick={() => results(undefined)}>
 								返回目录 · {hits.length} 项{limited ? "（已截断）" : ""}
 							</button>
+							{!hits.length && <p data-forge-state="empty" role="status">没有匹配的文件</p>}
 							{hits.map((h) => (
 								<button key={h.key} onClick={() => open(h.key, false, h.line)}>
 									{h.key}
@@ -248,33 +254,37 @@ export function Panel({ workspace, call, pending, writable }: Props) {
 											onClick={async () => {
 												const el = input.current;
 												const selected = el?.value.slice(el.selectionStart, el.selectionEnd) || "";
-												await navigator.clipboard.writeText(
-													JSON.stringify({
-														kind: "forge.explorer",
-														root,
-														path: key,
-														version: tab.version,
-														unsaved: dirty,
-														selection: selected,
-													}),
-												);
-												hint("已复制文件引用和选区");
+												try {
+													await navigator.clipboard.writeText(
+														JSON.stringify({
+															kind: "forge.explorer",
+															root,
+															path: key,
+															version: tab.version,
+															unsaved: dirty,
+															selection: selected,
+														}),
+													);
+													hint("已复制文件引用和选区");
+												} catch {
+													hint("复制失败，请检查浏览器剪贴板权限");
+												}
 											}}
 										>
 											复制上下文
 										</button>
 									</>
 								)}
-								<button
-									onClick={() => {
-										if (!dirty || confirm("丢弃未保存的编辑并重新读取？")) open(key, true);
+								<button disabled={pending}
+									onClick={async () => {
+										if (!dirty || await ask("丢弃未保存的编辑并重新读取？")) open(key, true);
 									}}
 								>
 									重新读取
 								</button>
 								<button
-									onClick={() => {
-										if (!dirty || confirm("丢弃未保存的编辑并关闭？")) {
+									onClick={async () => {
+										if (!dirty || await ask("丢弃未保存的编辑并关闭？")) {
 											set(tabs.filter((t) => t !== tab));
 											select(tabs.find((t) => t !== tab)?.path || "");
 										}
@@ -311,6 +321,7 @@ export function Panel({ workspace, call, pending, writable }: Props) {
 							) : (
 								<textarea
 									ref={input}
+									data-path={key}
 									onSelect={(e) => record(e.currentTarget)}
 									onFocus={(e) => record(e.currentTarget)}
 									key={key}
@@ -331,7 +342,7 @@ export function Panel({ workspace, call, pending, writable }: Props) {
 									}}
 								/>
 							)}
-							<small>{note}</small>
+							<small role="status">{note}</small>
 						</>
 					)}
 				</section>

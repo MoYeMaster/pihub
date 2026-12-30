@@ -1,5 +1,6 @@
-import { createPortal, useAction, useHeld } from "@earendil-works/pi-roam/v1/web";
-import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Tooltip } from "@earendil-works/elanor-react";
+import { useAction, useHeld } from "@earendil-works/pi-roam/v1/web";
+import { memo, useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 import { UsageStats } from "./contract.ts";
 import css from "./quota.module.css";
 import type { LedgerRow, Sample, ScanAnswer, SessionInfo } from "./types.ts";
@@ -182,6 +183,7 @@ function useUsageData(): DataState {
 /** The usage window's content: heatmap first, then model usage with all / day / week / month statistics. */
 export function UsageReport() {
 	const { answer, loading, error } = useUsageData();
+	const locationId = useId();
 	const places = answer?.places ?? [];
 	const sessions = answer?.sessions ?? [];
 	const [chosen, choose] = useState<string>(ALL);
@@ -192,10 +194,10 @@ export function UsageReport() {
 		[current, sessions],
 	);
 	return (
-		<div className={css.report}>
+		<div data-forge-controls="" className={css.report} aria-busy={loading}>
 			<header>
-				<strong>使用情况</strong>
-				<select aria-label="选择位置" value={current} onChange={(e) => choose(e.target.value)}>
+				<label htmlFor={locationId}>位置</label>
+				<select id={locationId} aria-label="选择位置" value={current} onChange={(e) => choose(e.target.value)}>
 					<option value={ALL}>全部</option>
 					{places.map((p) => (
 						<option key={p.id} value={p.id}>
@@ -366,17 +368,16 @@ function UsageView({
 					</small>
 				) : null,
 			)}
-			{error ? <small className={css.error}>{error}</small> : null}
+			{error ? <small role="alert" className={css.error}>{error}</small> : null}
 			<section className={css.models} aria-label="模型使用情况">
 				<header>
 					<strong>模型使用情况</strong>
-					<div className={css.periods} role="tablist" aria-label="统计周期">
+					<div className={css.periods} role="group" aria-label="统计周期">
 						{periods.map((p) => (
 							<button
 								key={p.id}
 								type="button"
-								role="tab"
-								aria-selected={period === p.id}
+								aria-pressed={period === p.id}
 								className={css.period}
 								data-on={period === p.id || undefined}
 								onClick={() => setPeriod(p.id)}
@@ -387,7 +388,7 @@ function UsageView({
 					</div>
 				</header>
 				{rows.length === 0 ? (
-					<p className={css.status}>
+					<p role="status" data-forge-state={loading ? "loading" : "empty"} className={css.status}>
 						{loading && sessions.length === 0
 							? "正在读取用量…"
 							: sessions.length === 0
@@ -449,7 +450,7 @@ const Heatmap = memo(function Heatmap({
 	pickDay: (day: string) => void;
 }) {
 	const [endDay] = useState(() => localDay(Date.now()));
-	const [hover, setHover] = useState<{ x: number; y: number; text: string } | null>(null);
+	const [tip] = useState(() => Tooltip.createHandle<string>());
 	const heat = useMemo(() => {
 		const end = new Date(`${endDay}T12:00:00`);
 		const startDate = new Date(end);
@@ -476,6 +477,7 @@ const Heatmap = memo(function Heatmap({
 			if (!cell.day) continue;
 			const d = new Date(`${cell.day}T12:00:00`);
 			if (d.getDate() === 1 && d.getMonth() !== last) {
+				if (cell.col - months[months.length - 1].col < 2) months.pop();
 				months.push({ col: cell.col, label: `${d.getMonth() + 1}月` });
 				last = d.getMonth();
 			}
@@ -513,18 +515,17 @@ const Heatmap = memo(function Heatmap({
 							const level = n === undefined ? 0 : Math.min(4, Math.max(1, Math.ceil(Math.sqrt(n / max) * 4)));
 							const text = `${day} · ${n === undefined ? "无记录" : `${n.toLocaleString()} tokens`}`;
 							return (
-								<button
+								<Tooltip.Trigger
+									handle={tip}
+									payload={text}
+									data-forge-custom=""
+									aria-pressed={selected}
 									key={day}
 									type="button"
 									className={css.heatCell}
 									data-level={level || undefined}
 									data-active={selected || undefined}
 									aria-label={text}
-									onMouseEnter={(event) => {
-										const rect = event.currentTarget.getBoundingClientRect();
-										setHover({ x: rect.left + rect.width / 2, y: rect.top - 6, text });
-									}}
-									onMouseLeave={() => setHover(null)}
 									onClick={() => pickDay(day)}
 								/>
 							);
@@ -535,14 +536,15 @@ const Heatmap = memo(function Heatmap({
 			<small className={css.note}>
 				共 {heat.dayCount} 天（近一年）· 灰格表示无记录 · 点格子按当天筛选（再点取消）
 			</small>
-			{hover
-				? createPortal(
-						<div className={css.heatTip} style={{ left: hover.x, top: hover.y }}>
-							{hover.text}
-						</div>,
-						document.body,
-					)
-				: null}
+			<Tooltip.Root handle={tip}>
+				{({ payload }) => (
+					<Tooltip.Portal>
+						<Tooltip.Positioner>
+							<Tooltip.Popup data-forge-tooltip="">{payload}</Tooltip.Popup>
+						</Tooltip.Positioner>
+					</Tooltip.Portal>
+				)}
+			</Tooltip.Root>
 		</>
 	);
 });

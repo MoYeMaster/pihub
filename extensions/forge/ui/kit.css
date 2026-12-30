@@ -1,0 +1,200 @@
+/* Public Web kit. Resolve colors from the current Elanor theme, not the OS preference. */
+:root {
+  --forge-sans: system-ui, "Segoe UI", "PingFang SC", "Microsoft YaHei UI", "Noto Sans CJK SC", sans-serif;
+  --forge-mono: var(--semantic-typography-code-primary-font-family, ui-monospace), Consolas, monospace;
+  --forge-body: 400 0.875rem/1.5 var(--forge-sans);
+  --forge-caption: 400 0.75rem/1.5 var(--forge-sans);
+  --forge-title: var(--forge-weight) 1rem/1.4 var(--forge-sans);
+  --forge-code: 400 0.875rem/1.5 var(--forge-mono);
+  --forge-text: var(--semantic-color-text-primary);
+  --forge-muted: var(--semantic-color-text-secondary);
+  --forge-accent: var(--semantic-color-text-link);
+  --forge-error: var(--semantic-color-text-negative);
+  --forge-success: var(--semantic-color-text-positive);
+  --forge-warning: var(--semantic-color-text-warning);
+  --forge-focus: var(--semantic-color-focus-ring);
+  --forge-disabled: var(--semantic-number-opacity-disabled, 0.5);
+  --forge-weight: var(--semantic-font-weight-ui-emphasis, 600);
+  --forge-window-shadow: var(--semantic-shadow-elevation-large, var(--forge-shadow));
+  --forge-edge: 1px solid var(--semantic-color-border-edge);
+  --forge-shadow: var(--semantic-shadow-popup);
+  --forge-tight: var(--semantic-dimension-space-gap-x-small);
+  --forge-gap: var(--semantic-dimension-space-gap-small);
+  --forge-inset: var(--semantic-dimension-space-padding-medium);
+  --forge-row: var(--forge-control-size);
+  --forge-tree-row: calc(var(--semantic-dimension-size-small) + var(--semantic-dimension-space-padding-small));
+  --forge-tree-tool: var(--semantic-dimension-size-small);
+  --forge-tree-icon: var(--semantic-dimension-size-x-small);
+  --forge-tree-indent: var(--semantic-dimension-space-padding-small);
+  --forge-tree-inset: var(--semantic-dimension-space-padding-x-small);
+  --forge-tree-control: calc(var(--forge-tree-tool) + var(--forge-tight));
+  --forge-radius-small: var(--semantic-dimension-radius-small);
+  --forge-space-1: 0.125rem;
+  --forge-space-2: 0.25rem;
+  --forge-space-3: 0.375rem;
+  --forge-space-4: 0.5rem;
+  --forge-space-5: 0.75rem;
+  --forge-space-6: 1rem;
+  --forge-label: 400 0.8125rem/1.5 var(--forge-sans);
+  --forge-numbers: tabular-nums;
+}
+
+:where(.forge-ui-rail, .forge-ui-title-start, .forge-ui-popup, [data-forge-tooltip], .forge-ui-tab) {
+  font-family: var(--forge-sans);
+  font-variant-numeric: var(--forge-numbers);
+}
+
+[data-forge-panel] {
+  container: forge-panel / inline-size;
+  box-sizing: border-box;
+  block-size: 100%;
+  min-inline-size: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+  padding: var(--forge-inset);
+  background: var(--forge-panel);
+  color: var(--forge-text);
+  font: var(--forge-body);
+  font-variant-numeric: var(--forge-numbers);
+  overflow-wrap: anywhere;
+}
+[data-forge-panel] > header:first-of-type > strong { font: var(--forge-title); }
+[data-forge-panel] :is(header, footer, nav) {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--forge-gap);
+  margin-block-end: var(--forge-inset);
+}
+:is([data-forge-panel], [data-forge-controls]) :is(button, input, select, textarea):not(:where([type="checkbox"], [type="file"], [data-forge-custom])),
+[data-forge-control] {
+  box-sizing: border-box;
+  min-inline-size: 0;
+  max-inline-size: 100%;
+  min-block-size: var(--forge-row);
+  padding: var(--forge-tight) var(--forge-gap);
+  font: inherit;
+  color: inherit;
+  background: var(--forge-chrome);
+  border: var(--forge-edge);
+  border-radius: var(--forge-control-radius);
+}
+:is([data-forge-panel], [data-forge-controls]) :is(button, select, summary) { cursor: pointer; }
+[data-forge-panel] button { text-align: start; overflow-wrap: anywhere; }
+:is([data-forge-panel], [data-forge-controls]) button:enabled:not([data-forge-custom]):hover { background: var(--forge-selected); }
+:is([data-forge-panel], [data-forge-controls]) button:enabled:not([data-forge-custom]):is(:active, [aria-pressed="true"], [aria-selected="true"]) {
+  background: var(--forge-active);
+  color: var(--forge-accent);
+  box-shadow: inset 0 -2px currentColor;
+}
+:is([data-forge-panel], [data-forge-controls]) :disabled { opacity: var(--forge-disabled); cursor: default; }
+:is([data-forge-panel], [data-forge-controls], .forge-ui-rail, .forge-ui-tabbar) :focus-visible, [data-forge-control]:focus-visible {
+  outline: 2px solid var(--forge-focus);
+  outline-offset: -2px;
+}
+[data-forge-panel] :is(pre, textarea) {
+  font: var(--forge-code);
+  white-space: pre;
+  overflow: auto;
+  tab-size: 4;
+}
+[data-forge-panel] textarea { display: block; inline-size: 100%; block-size: 52dvh; }
+[data-forge-panel] [data-forge-split] > :is(aside, section) { min-inline-size: 0; overflow: auto; }
+[data-forge-panel] [data-forge-split] > aside { max-block-size: 69dvh; }
+[data-forge-panel] aside button { display: block; inline-size: 100%; border-color: transparent; }
+[data-forge-panel] small { font: var(--forge-caption); color: var(--forge-muted); }
+[data-forge-panel] table { border-collapse: collapse; }
+:is([data-forge-panel], [data-forge-controls]) :is(td, th) { padding: var(--forge-tight) var(--forge-gap); border: var(--forge-edge); }
+:is([data-forge-panel], [data-forge-controls]) tr:hover { background: var(--forge-selected); }
+[data-forge-card], [data-forge-state] {
+  border-radius: var(--forge-radius);
+  border: var(--forge-edge);
+  background: var(--forge-chrome);
+  padding: var(--forge-inset);
+  overflow-wrap: anywhere;
+}
+[data-forge-state] { color: var(--forge-muted); font: var(--forge-body); }
+[data-forge-state="error"], [data-forge-panel] [role="alert"] { color: var(--forge-error); }
+[data-forge-state="success"] { color: var(--forge-success); }
+[data-forge-state="loading"] { cursor: progress; }
+[data-forge-panel] [data-forge-split] {
+  display: grid;
+  grid-template-columns: minmax(11rem, 26%) minmax(0, 1fr);
+  gap: var(--forge-inset);
+}
+@container forge-panel (width < 46rem) {
+  [data-forge-panel] [data-forge-split] { grid-template-columns: minmax(0, 1fr); }
+  [data-forge-panel] [data-forge-split] > aside { max-block-size: 26dvh; }
+}
+@media (pointer: coarse) {
+  :root { --forge-row: max(44px, var(--forge-control-size)); }
+  :is([data-forge-panel], [data-forge-controls]) :is(input, select, textarea) { font-size: max(16px, 1rem); }
+}
+@media (forced-colors: active) {
+  [data-forge-panel] button[aria-pressed="true"] { border-color: Highlight; color: Highlight; }
+}
+
+/* Keep Elanor positioning, dismissal, focus traps and keyboard navigation intact. */
+:is([role="tooltip"], [data-forge-tooltip], [role="menu"], .forge-ui-popup, .forge-ui-context-card,
+    .forge-ui-shortcut-card, .forge-ui-confirm, [data-forge-overlay], .forge-ui-notice) {
+  color: var(--forge-text);
+  background: var(--forge-chrome);
+  border-color: var(--semantic-color-border-edge);
+  border-radius: var(--forge-control-radius);
+  box-shadow: var(--forge-shadow);
+  font-family: var(--forge-sans);
+  font-variant-numeric: var(--forge-numbers);
+}
+:is(.forge-ui-popup, .forge-ui-context-card, .forge-ui-shortcut-card, .forge-ui-confirm) {
+  box-sizing: border-box;
+  max-block-size: min(var(--available-height, 100dvh), calc(100dvh - 1.5rem));
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+:is(.forge-ui-popup, .forge-ui-context-card) [role^="menuitem"] {
+  min-block-size: var(--forge-row);
+  gap: var(--forge-gap);
+  border-radius: var(--forge-control-radius);
+}
+[data-forge-tooltip] {
+  max-inline-size: min(34rem, calc(100vi - 1.5rem));
+  overflow-wrap: anywhere;
+  white-space: normal;
+  font: var(--forge-caption);
+}
+:is(.forge-ui-settings-frame, .forge-ui-confirm, [data-sheet-frame]:has([data-forge-usage-sheet])) {
+  box-shadow: var(--forge-window-shadow);
+  border-radius: var(--forge-radius);
+  font: var(--forge-body);
+}
+.forge-ui-confirm {
+  inline-size: min(26rem, calc(100vi - 2rem));
+  padding: var(--forge-inset);
+}
+.forge-ui-confirm > :first-child, .forge-ui-settings-head > :first-child { font: var(--forge-title); }
+.forge-ui-confirm p { white-space: pre-wrap; overflow-wrap: anywhere; }
+.forge-ui-confirm footer, .forge-ui-notice {
+  display: flex;
+  gap: var(--forge-gap);
+  align-items: center;
+  justify-content: flex-end;
+}
+.forge-ui-notice {
+  position: fixed;
+  inset-inline-end: var(--forge-inset);
+  inset-block-end: var(--forge-inset);
+  z-index: 10000;
+  box-sizing: border-box;
+  max-inline-size: min(28rem, calc(100vi - 2 * var(--forge-inset)));
+  max-block-size: 45dvh;
+  overflow: auto;
+}
+.forge-ui-notice[data-forge-state="error"] { color: var(--forge-error); }
+.forge-ui-notice[data-forge-state="success"] { color: var(--forge-success); }
+.forge-ui-notice button { flex: none; }
+
+@media (forced-colors: active) {
+  :is([role="tooltip"], [data-forge-tooltip], [role="menu"], .forge-ui-popup, .forge-ui-context-card,
+      .forge-ui-confirm, .forge-ui-notice, [data-forge-overlay]) { border: 1px solid CanvasText; }
+  [data-forge-controls] :focus-visible { outline-color: Highlight; }
+}

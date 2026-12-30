@@ -1,3 +1,5 @@
+import { Popover } from "@earendil-works/pi-roam/v1/web";
+import { IconTip, useFeedback } from "./feedback.tsx";
 import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from "react";
 import { lanes, type Commit } from "./lanes.ts";
 import type { Call } from "./web.tsx";
@@ -62,10 +64,10 @@ function Tool({ glyph, label, onClick, disabled, expanded }: {
 	expanded?: boolean;
 }) {
 	return (
-		<button type="button" className={css.tool} title={label} aria-label={label} aria-expanded={expanded}
+		<IconTip label={label}><button type="button" className={css.tool} aria-label={label} aria-expanded={expanded}
 			disabled={disabled} onClick={onClick}>
 			<Icon glyph={glyph} />
-		</button>
+		</button></IconTip>
 	);
 }
 function Partition({ title, open, toggle, tools, children, kind }: {
@@ -129,6 +131,7 @@ const canDiscard = ({ index, tree }: Change) => [" ", "M", "A", "T"].includes(in
 const errorText = (error: unknown) => error instanceof Error ? error.message : String(error);
 
 export function GitSidebarPanel({ call, writable, pending, onDiff, revision }: GitSidebarPanelProps) {
+	const feedback = useFeedback();
 	const [snapshot, setSnapshot] = useState<{ data: Status; revision: string | number; refresh: number }>();
 	const [refresh, setRefresh] = useState(0);
 	const [loading, setLoading] = useState(true);
@@ -140,7 +143,6 @@ export function GitSidebarPanel({ call, writable, pending, onDiff, revision }: G
 	const [operationError, setOperationError] = useState("");
 	const [visible, setVisible] = useState<readonly Section[]>(sections);
 	const [closed, setClosed] = useState<string[]>([]);
-	const [viewMenu, setViewMenu] = useState(false);
 	const [repoMenu, setRepoMenu] = useState(false);
 	const [message, setMessage] = useState("");
 	const [branchName, setBranchName] = useState("");
@@ -185,7 +187,7 @@ export function GitSidebarPanel({ call, writable, pending, onDiff, revision }: G
 	const commitDisabled = locked || !message.trim() || !staged.length;
 
 	async function operate(work: () => Promise<void>, question?: string) {
-		if (locked || inFlight.current || (question && !window.confirm(question))) return;
+		if (locked || inFlight.current || (question && !(await feedback.confirm(question)))) return;
 		inFlight.current = true;
 		setMutating(true);
 		setOperationError("");
@@ -288,29 +290,28 @@ export function GitSidebarPanel({ call, writable, pending, onDiff, revision }: G
 
 	return (
 		<div className={css.sidebar}>
-			<div className={css.titleRow} onBlur={(event) => {
-				if (!event.currentTarget.contains(event.relatedTarget)) setViewMenu(false);
-			}} onKeyDown={(event) => {
-				if (event.key === "Escape") {
-					setViewMenu(false);
-					event.currentTarget.querySelector<HTMLButtonElement>(`button[aria-expanded]`)?.focus();
-				}
-			}}>
+			<div className={css.titleRow}>
 				<span className={css.fill}>源代码管理</span>
 				<Tool glyph="refresh" label="刷新 Git 状态" disabled={busy} onClick={reload} />
-				<Tool glyph="more" label="切换视图" expanded={viewMenu} onClick={() => setViewMenu(!viewMenu)} />
-				{viewMenu && (
-					<div className={css.viewMenu} aria-label="切换视图">
-						{sections.map((section) => (
-							<button type="button" key={section} role="checkbox" aria-checked={visible.includes(section)}
-								disabled={visible.length === 1 && visible.includes(section)}
-								onClick={() => setVisible((v) => v.includes(section) ? v.filter((name) => name !== section) : [...v, section])}>
-								<span className={css.mark}>{visible.includes(section) && <Icon glyph="check" />}</span>
-								{section}
-							</button>
-						))}
-					</div>
-				)}
+				<Popover.Root>
+					<IconTip label="切换视图">
+						<Popover.Trigger className={css.tool} aria-label="切换视图"><Icon glyph="more" /></Popover.Trigger>
+					</IconTip>
+					<Popover.Portal>
+						<Popover.Positioner align="end" sideOffset={4}>
+							<Popover.Popup className={`forge-ui-popup ${css.viewMenu}`} aria-label="切换视图">
+								{sections.map((section) => (
+									<label key={section}>
+										<input type="checkbox" checked={visible.includes(section)}
+											disabled={visible.length === 1 && visible.includes(section)}
+											onChange={() => setVisible((v) => v.includes(section) ? v.filter((name) => name !== section) : [...v, section])} />
+										{section}
+									</label>
+								))}
+							</Popover.Popup>
+						</Popover.Positioner>
+					</Popover.Portal>
+				</Popover.Root>
 			</div>
 			{(operationError || statusError) && <div className={css.error} role="alert">{operationError || statusError}</div>}
 			{!state && !statusError && <p className={css.hint} role="status">正在读取 Git 状态…</p>}

@@ -1,3 +1,4 @@
+import { useFeedback } from "./feedback.tsx";
 import { useState, useEffect } from "react";
 import { lanes, type Commit } from "./lanes.ts";
 import type { Props } from "./web.tsx";
@@ -30,6 +31,7 @@ function parse(log: string) {
 	return lanes(list);
 }
 export function Panel({ call, writable, pending }: Props) {
+	const feedback = useFeedback();
 	const [state, set] = useState<Status>(),
 		[diff, show] = useState(""),
 		[note, hint] = useState("");
@@ -49,7 +51,7 @@ export function Panel({ call, writable, pending }: Props) {
 		void refresh();
 	}, []);
 	async function run(op: string, path = "", text = "", prompt = "") {
-		if (prompt && !confirm(prompt)) return;
+		if (prompt && !(await feedback.confirm(prompt))) return;
 		hint("");
 		const result = await call(op, path, text, state?.token || "", true);
 		if (result) {
@@ -70,10 +72,12 @@ export function Panel({ call, writable, pending }: Props) {
 				<button disabled={pending} onClick={refresh}>
 					刷新
 				</button>
-				<small>{note}</small>
+				<small role="status">{note}</small>
 			</header>
+			{!state && pending && <p role="status" data-forge-state="loading">正在读取仓库…</p>}
+			{state?.empty && <p role="status" data-forge-state="empty">当前目录不是 Git 仓库</p>}
 			{state?.empty && writable && (
-				<button onClick={() => run("init", "", "", "在 " + state.root + " 初始化 Git 仓库？")}>初始化仓库</button>
+				<button disabled={pending} onClick={() => run("init", "", "", "在 " + state.root + " 初始化 Git 仓库？")}>初始化仓库</button>
 			)}
 			{state && !state.empty && (
 				<>
@@ -117,7 +121,7 @@ export function Panel({ call, writable, pending }: Props) {
 						{writable && (
 							<header>
 								<input aria-label="远端名称" value={alias} onChange={(e) => label(e.target.value)} />
-								<input placeholder="https://…" value={address} onChange={(e) => url(e.target.value)} />
+								<input aria-label="远端地址" placeholder="https://…" value={address} onChange={(e) => url(e.target.value)} />
 								<button disabled={!address || pending} onClick={() => run("remote", alias, address)}>
 									添加远端
 								</button>
@@ -141,7 +145,7 @@ export function Panel({ call, writable, pending }: Props) {
 								))}
 						</header>
 					</details>
-					<div className={css.split}>
+					<div className={css.split} data-forge-split="">
 						<aside>
 							{["工作区", "暂存区"].map((title, i) => {
 								const rows = state.files.filter((f) => (i ? ![" ", "?"].includes(f.index) : f.tree !== " "));
@@ -192,9 +196,9 @@ export function Panel({ call, writable, pending }: Props) {
 												key={i}
 												style={{
 													background: line.startsWith("+")
-														? "#1baf5520"
+														? "color-mix(in srgb, var(--forge-success, var(--semantic-color-text-positive)) 14%, transparent)"
 														: line.startsWith("-")
-															? "#e5515120"
+															? "color-mix(in srgb, var(--forge-error, var(--semantic-color-text-negative)) 14%, transparent)"
 															: undefined,
 												}}
 											>
@@ -223,7 +227,7 @@ export function Panel({ call, writable, pending }: Props) {
 														strokeWidth={2}
 													/>
 												))}
-												<circle cx={column * 17 + 10} cy={12} r={5} fill="#5688dc" />
+												<circle cx={column * 17 + 10} cy={12} r={5} fill="var(--forge-accent, #5688dc)" />
 											</svg>
 											<button onClick={() => inspect(commit.id, "show")}>
 												{commit.title}{" "}

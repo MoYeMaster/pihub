@@ -1,6 +1,6 @@
 /* The native Plugins app normally has a full page. Its rows need different tracks in a narrow rail. */
 [data-forge-sidebar-plugins] [data-chrome-plugins-app] {
-  padding: var(--semantic-dimension-space-padding-x-small);
+  padding: var(--forge-tree-inset);
   container-type: inline-size;
 }
 
@@ -10,15 +10,15 @@
 }
 
 [data-forge-sidebar-plugins] :is([data-chrome-plugins] > h3, [data-chrome-plugins-group] > h3, [data-chrome-plugin-view] > h3) {
-  padding-block-start: var(--semantic-dimension-space-padding-medium);
+  padding-block-start: var(--forge-inset);
 }
 
 [data-forge-sidebar-plugins] [data-chrome-plugin-text] > [data-text-context="prose"] {
-  font: var(--semantic-typography-ui-primary);
+  font: var(--forge-body);
 }
 
 [data-forge-sidebar-plugins] [data-chrome-plugin-text] :is(h1, h2, h3, h4, h5, h6) {
-  font: var(--semantic-typography-ui-primary);
+  font: var(--forge-body);
   font-weight: var(--semantic-font-weight-ui-selected);
 }
 
@@ -27,7 +27,7 @@
 @container (max-width: 23rem) {
   [data-forge-sidebar-plugins] [data-chrome-plugins-check] {
     grid-template-columns: var(--semantic-dimension-size-icon) minmax(0, 1fr);
-    padding-block-end: var(--semantic-dimension-space-padding-x-small);
+    padding-block-end: var(--forge-tree-inset);
   }
   /* Reserve a second line for the actual action rather than clipping the button to the end track. */
   [data-forge-sidebar-plugins] [data-chrome-plugins-check] > :last-child {
@@ -36,7 +36,7 @@
   }
   [data-forge-sidebar-plugins] [data-chrome-plugins-list] li > a {
     grid-template-columns: var(--semantic-dimension-size-icon) minmax(0, 1fr) auto;
-    column-gap: var(--semantic-dimension-space-gap-x-small);
+    column-gap: var(--forge-tight);
   }
   /* Two lines are enough to scan the list; the native detail retains the plugin's description and status. */
   [data-forge-sidebar-plugins] [data-chrome-plugins-list] li > a > :nth-child(2) > :last-child:not(:first-child) {
@@ -45,6 +45,6 @@
     -webkit-line-clamp: 2;
     overflow: hidden;
     overflow-wrap: anywhere;
-    font: var(--semantic-typography-ui-tertiary);
+    font: var(--forge-caption);
   }
 }

@@ -1,4 +1,5 @@
 // Draws and edits one project task board using its held Thing.
+import { useConfirmation } from "./feedback.ts";
 import { Button } from "@earendil-works/elanor-react";
 import { ErrorLine, type ThingViewProps, useAction } from "@earendil-works/pi-roam/v1/web";
 import { useRef, useState } from "react";
@@ -9,6 +10,7 @@ import { boardRows, legacy } from "./legacy.ts";
 
 const priorities = ["无优先级", "低", "中", "高"];
 export function BoardViewScreen({ held, workspace, thing }: ThingViewProps<typeof BoardKind, ["board"]>) {
+	const ask = useConfirmation();
 	const { tasks, columns } = held.data.board;
 	const stages = columns ?? defaultColumns;
 	const [search, setSearch] = useState("");
@@ -45,11 +47,11 @@ export function BoardViewScreen({ held, workspace, thing }: ThingViewProps<typeo
 		return false;
 	};
 	return (
-		<section className={css.board} aria-label="项目看板">
+		<section data-forge-controls="" className={css.board} aria-label="项目看板">
 			<header>
 				<strong>任务进度</strong>{" "}
 				{tasks.length ? `${done} / ${tasks.length} · ${Math.round((done * 100) / tasks.length)}%` : "暂无任务"}
-				<progress max={tasks.length || 1} value={done} />
+				<progress aria-label="任务完成进度" max={tasks.length || 1} value={done} />
 			</header>
 			<div className={css.filters}>
 				<input
@@ -164,7 +166,7 @@ export function BoardViewScreen({ held, workspace, thing }: ThingViewProps<typeo
 									report("没有新任务");
 									return;
 								}
-								if (!confirm(`导入 ${rows.length} 个任务？已有同标题同状态的任务将跳过。`)) return;
+								if (!(await ask(`导入 ${rows.length} 个任务？已有同标题同状态的任务将跳过。`))) return;
 								let count = 0;
 								for (const row of rows) {
 									if ((await action.run((ctx) => write.add(row, ctx))).kind !== "done") break;
@@ -180,6 +182,7 @@ export function BoardViewScreen({ held, workspace, thing }: ThingViewProps<typeo
 				</details>
 			)}
 			<ErrorLine text={action.error} />
+			{tasks.length > 0 && !filtered.length && <p role="status" data-forge-state="empty">没有匹配的任务</p>}
 			<div className={css.columns}>
 				{stages.map((s, i) => {
 					const rows = filtered.filter((t) => t.stage === i);
@@ -201,7 +204,7 @@ export function BoardViewScreen({ held, workspace, thing }: ThingViewProps<typeo
 								{s} · {rows.length}
 							</strong>
 							{rows.map((t, index) => (
-								<article
+								<article data-forge-card=""
 									key={t.id}
 									onDragOver={(e) => {
 										if (dragged.current && !group) e.preventDefault();
@@ -284,8 +287,8 @@ export function BoardViewScreen({ held, workspace, thing }: ThingViewProps<typeo
 									<button
 										type="button"
 										aria-expanded={expanded === t.id}
-										onClick={() => {
-											if (!editing || confirm("放弃尚未保存的详情草稿？"))
+										onClick={async () => {
+											if (!editing || await ask("放弃尚未保存的详情草稿？"))
 												expand(expanded === t.id ? undefined : t.id);
 										}}
 									>

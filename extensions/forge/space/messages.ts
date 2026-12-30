@@ -14,4 +14,4 @@ const labels = {
 	full: "已达到单板 500 条任务上限",
 	stale: "任务已更新或移除，请核对最新内容后重试",
 };
-export const messages = spacePlugin.messages({ en: labels, de: labels });
+export const messages = spacePlugin.messages({ en: labels, de: labels, "zh-Hans": labels });

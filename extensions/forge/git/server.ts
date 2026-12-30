@@ -56,7 +56,8 @@ export default defineFacet((host) => {
 async function track(session: SessionId, caller: Caller, connections: Parameters<typeof reachMachine>[1], event: ToolEvent, ctx: Ctx<PiRoamPrincipal>) {
 	const workspace = await trackingWorkspace(session, ctx);
 	if (!workspace) return false;
-	const { location } = await nearestDefaults(workspace, ctx);
+	// Workers are present in their session, not the parent project. Read its inherited defaults here.
+	const { location } = await nearestDefaults(session, ctx);
 	if (location?.kind !== "folder" || location.location.machine !== event.at.machine) return false;
 	const { machine, folder } = location.location;
 	const things = await ctx.get(Things, {});

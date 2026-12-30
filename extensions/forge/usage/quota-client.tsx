@@ -328,7 +328,7 @@ function QuotaMark({
 			</Tooltip.Trigger>
 			<Tooltip.Portal>
 				<Tooltip.Positioner side="top" align="end">
-					<Tooltip.Popup className={css.tip}>
+					<Tooltip.Popup data-forge-tooltip="" className={css.tip}>
 						{list.length > 0 ? (
 							<>
 								<div className={css.tipGrid}>

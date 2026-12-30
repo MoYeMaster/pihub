@@ -7,7 +7,7 @@ import { BROWSER_SKIP, DESKTOP, openPage, owner, person } from "@earendil-works/
 import { UsageStats } from "../contract.ts";
 import type { ScanAnswer } from "../types.ts";
 
-it("opens the owner's report from the coding rail and closes it with Back", { skip: BROWSER_SKIP }, async () => {
+it("opens the owner's report from the coding rail and closes it with Back", { skip: BROWSER_SKIP, timeout: 45000 }, async () => {
 	const page = await openPage(
 		{
 			plugins: [
@@ -16,6 +16,7 @@ it("opens the owner's report from the coding rail and closes it with Back", { sk
 			],
 			as: owner,
 			viewport: DESKTOP,
+			colorScheme: "light",
 			leaveOut: ["ssh"],
 		},
 		context,
@@ -44,6 +45,13 @@ it("opens the owner's report from the coding rail and closes it with Back", { sk
 		await page.browser.wait(`document.querySelector(${JSON.stringify(shortcut)}) !== null`);
 		await page.browser.click(shortcut);
 		await page.browser.wait(`document.querySelector('${sheet}')?.textContent.includes('还没有可统计的会话')`);
+		const cell = '[aria-label="用量热力图"] button[data-forge-custom]';
+		const box = await page.browser.box(cell);
+		assert.deepEqual([box.width, box.height], [12, 12]);
+		await page.browser.call("Input.dispatchMouseEvent", { type: "mouseMoved", x: box.x + 6, y: box.y + 6 });
+		await page.browser.wait(`document.querySelector('[data-forge-tooltip][data-open]')?.textContent === document.querySelector('${cell}').getAttribute('aria-label')`);
+		await page.browser.click(cell);
+		await page.browser.wait(`document.querySelector('${cell}').getAttribute('aria-pressed') === 'true'`);
 		await page.browser.evaluate("history.back()");
 		await page.browser.wait(`document.querySelector('${sheet}') === null`);
 		assert.deepEqual(page.server.errors, []);

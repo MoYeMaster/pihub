@@ -56,7 +56,7 @@ it(
 			};
 		}, context);
 		await page.open(path);
-		const at = (id: string) => `[data-forge-rail-node][data-coding-item="${id}"]`;
+		const at = (id: string) => `[data-forge-rail-node="thing:${id}"]`;
 		await page.browser.wait(
 			`document.querySelector(${JSON.stringify(at(board))}) !== null && document.querySelector(${JSON.stringify(at(canvas))}) !== null`,
 		);
@@ -163,11 +163,17 @@ it(
 			true,
 		);
 		await page.browser.click('[aria-label="节点详情"] button[type="submit"] + button');
+		await page.browser.evaluate(`Array.from(document.querySelectorAll('[aria-label="资源画布"] footer button')).find(button => button.textContent.trim() === '移除节点').click()`);
+		await page.browser.wait(`document.querySelector('.forge-ui-confirm[data-open]') !== null`);
+		await page.browser.escape();
+		await page.browser.wait(`document.querySelector('.forge-ui-confirm') === null`);
+		assert.equal(await page.browser.evaluate(`document.querySelector(${JSON.stringify(asset)}) !== null`), true);
 		const deleteKey = { key: "Delete", code: "Delete", windowsVirtualKeyCode: 46 };
 		await page.browser.call("Input.dispatchKeyEvent", { ...deleteKey, type: "rawKeyDown" });
 		await page.browser.call("Input.dispatchKeyEvent", { ...deleteKey, type: "keyUp" });
 		await page.browser.wait(`document.querySelector(${JSON.stringify(asset)}) === null`);
 		await page.browser.click('button[aria-label="撤销画布操作"]');
 		await page.browser.wait(`document.querySelector(${JSON.stringify(asset)}) !== null`);
+		assert.deepEqual(page.browser.errors, []);
 	},
 );

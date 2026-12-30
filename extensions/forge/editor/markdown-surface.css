@@ -4,8 +4,8 @@
 	min-height: 0;
 	min-width: 0;
 	overflow: auto;
-	background: var(--semantic-color-background-canvas);
-	color: var(--semantic-color-text-primary);
+	background: var(--forge-panel, var(--semantic-color-background-canvas));
+	color: var(--forge-text, var(--semantic-color-text-primary));
 }
 
 [data-forge-editor-markdown],
@@ -20,26 +20,26 @@
 }
 
 [data-forge-editor-visual] .milkdown {
-	--crepe-color-background: var(--semantic-color-background-canvas);
-	--crepe-color-on-background: var(--semantic-color-text-primary);
-	--crepe-color-surface: var(--semantic-color-background-fill-secondary);
-	--crepe-color-surface-low: var(--semantic-color-background-fill-secondary);
-	--crepe-color-on-surface: var(--semantic-color-text-primary);
-	--crepe-color-on-surface-variant: var(--semantic-color-text-secondary);
-	--crepe-color-outline: var(--semantic-color-text-secondary);
-	--crepe-color-primary: var(--semantic-color-text-link);
-	--crepe-color-secondary: var(--semantic-color-background-fill-secondary);
-	--crepe-color-on-secondary: var(--semantic-color-text-primary);
+	--crepe-color-background: var(--forge-panel, var(--semantic-color-background-canvas));
+	--crepe-color-on-background: var(--forge-text, var(--semantic-color-text-primary));
+	--crepe-color-surface: var(--forge-raised, var(--semantic-color-background-fill-secondary));
+	--crepe-color-surface-low: var(--forge-raised, var(--semantic-color-background-fill-secondary));
+	--crepe-color-on-surface: var(--forge-text, var(--semantic-color-text-primary));
+	--crepe-color-on-surface-variant: var(--forge-muted, var(--semantic-color-text-secondary));
+	--crepe-color-outline: var(--forge-muted, var(--semantic-color-text-secondary));
+	--crepe-color-primary: var(--forge-accent, var(--semantic-color-text-link));
+	--crepe-color-secondary: var(--forge-raised, var(--semantic-color-background-fill-secondary));
+	--crepe-color-on-secondary: var(--forge-text, var(--semantic-color-text-primary));
 	--crepe-color-inline-code: var(--semantic-color-text-code-keyword);
-	--crepe-color-error: var(--semantic-color-text-negative);
-	--crepe-color-hover: var(--semantic-color-background-fill-ghost-neutral-hover);
-	--crepe-color-selected: var(--semantic-color-background-fill-ghost-neutral-hover);
-	--crepe-color-inline-area: var(--semantic-color-background-fill-secondary);
-	--crepe-font-title: inherit;
-	--crepe-font-default: inherit;
-	--crepe-font-code: var(--semantic-typography-code-primary-font-family);
-	--crepe-shadow-1: 0 2px 8px #0003;
-	--crepe-shadow-2: 0 4px 16px #0003;
+	--crepe-color-error: var(--forge-error, var(--semantic-color-text-negative));
+	--crepe-color-hover: var(--forge-selected, var(--semantic-color-background-fill-ghost-neutral-hover));
+	--crepe-color-selected: var(--forge-selected, var(--semantic-color-background-fill-ghost-neutral-hover));
+	--crepe-color-inline-area: var(--forge-raised, var(--semantic-color-background-fill-secondary));
+	--crepe-font-title: var(--forge-sans, inherit);
+	--crepe-font-default: var(--forge-sans, inherit);
+	--crepe-font-code: var(--forge-mono, var(--semantic-typography-code-primary-font-family));
+	--crepe-shadow-1: var(--forge-shadow, var(--semantic-shadow-popup));
+	--crepe-shadow-2: var(--forge-window-shadow, var(--semantic-shadow-elevation-large));
 }
 
 [data-forge-editor-visual] .milkdown .ProseMirror {

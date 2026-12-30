@@ -374,6 +374,16 @@ it("composes Git contributions without coupling either plugin's switch", {
 	const gitPanel = `${panel("git")} [data-forge-sidebar-section="forge.git.sidebar"]`;
 	await browser.wait(`document.querySelector(${JSON.stringify(gitPanel)}) !== null`);
 
+	const trigger = `${gitPanel} button[aria-label="切换视图"]`;
+	await browser.wait(`document.querySelector(${JSON.stringify(trigger)}) !== null`);
+	await browser.click(trigger);
+	const menu = '.forge-ui-popup[aria-label="切换视图"][data-open]';
+	await browser.wait(`document.querySelectorAll('${menu} input:checked').length === 3`);
+	await browser.click(`${menu} input`);
+	await browser.wait(`document.querySelectorAll('${menu} input:checked').length === 2`);
+	await browser.escape();
+	await browser.wait(`document.querySelector('${menu}') === null`);
+
 	await switchPlugin(server, ids.plugin("forge.git"), false);
 	await browser.wait(`document.querySelector(${JSON.stringify(gitPanel)}) === null && document.querySelector(${JSON.stringify(branch)}) === null`);
 	await browser.click(activity("files"));

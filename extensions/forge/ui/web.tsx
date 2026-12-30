@@ -7,7 +7,9 @@ import { PaneLayout } from "@earendil-works/pi-roam/v1/web/layout";
 import { preferenceSection } from "@earendil-works/pi-roam/v1/web/preferences";
 import { composerPart } from "@earendil-works/pi-roam/v1/web/transcript";
 import { type ComponentProps, useContext } from "react";
-import { NewTabKinds, ProjectGitUi, RailShortcutItems, RegionMenuActions, SidebarMenuActions, SidebarSections, TabActions } from "./contract.web.ts";
+import { HoverTip } from "./tooltip.tsx";
+import { createFeedback } from "./feedback.tsx";
+import { FeedbackService, TooltipView, NewTabKinds, PanelState, ProjectGitUi, RailShortcutItems, RegionMenuActions, SidebarMenuActions, SidebarSections, TabActions } from "./contract.web.ts";
 import { PageContextMenu } from "./context-menu.tsx";
 import { Dock } from "./dock.tsx";
 import { WithGitWorkbench } from "./git-workbench.tsx";
@@ -20,8 +22,12 @@ import { filesSectionId, FileToolbar, ProjectFiles } from "./sidebar-files.tsx";
 import { SidebarChatTarget } from "./sidebar-chat.tsx";
 import { EmbeddedUtility } from "./utility-view.tsx";
 import "./theme.css";
+import "./kit.css";
 
 export default defineFacet((host, self) => {
+  const { feedback, FeedbackHost } = createFeedback();
+  host.serve(FeedbackService, { compose: () => feedback });
+  pageHold(self, FeedbackHost);
   host.serve(NewTabKinds, {
     compose: (table, { report }) => Array.from(collectedByKey(table, ({ kind }) => kind, report).values(), ({ value }) => value),
   });
@@ -48,6 +54,10 @@ export default defineFacet((host, self) => {
     component: ProjectFiles, toolbar: FileToolbar,
   }]);
   self.contribute(Components, [
+    componentOf(TooltipView, HoverTip),
+    componentOf(PanelState, ({ kind, text }) => (
+      <div data-forge-state={kind} role={kind === "error" ? "alert" : "status"}>{text}</div>
+    )),
     componentOf(TitleBarView, TitleBar, { replaces: true }),
     componentOf(RailView, (props) => useContext(EmbeddedUtility) ? null : <WithGitWorkbench><ProjectRail {...props} /></WithGitWorkbench>, { replaces: true }),
     componentOf(RailFootView, (props) => useContext(EmbeddedUtility) ? null : <RailFoot {...props} />, { replaces: true }),

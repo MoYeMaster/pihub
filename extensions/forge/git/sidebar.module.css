@@ -1,20 +1,20 @@
 .sidebar {
-	--git-control: calc(var(--semantic-dimension-size-small) + var(--semantic-dimension-space-gap-x-small));
-	--git-row: calc(var(--semantic-dimension-size-small) + var(--semantic-dimension-space-padding-small));
-	--git-gutter: var(--semantic-dimension-space-padding-small);
-	--git-inset: var(--semantic-dimension-space-padding-x-small);
-	--git-icon: var(--semantic-dimension-size-x-small);
-	--git-tool: var(--semantic-dimension-size-small);
+	--git-control: var(--forge-tree-control, calc(var(--semantic-dimension-size-small) + var(--semantic-dimension-space-gap-x-small)));
+	--git-row: var(--forge-tree-row, calc(var(--semantic-dimension-size-small) + var(--semantic-dimension-space-padding-small)));
+	--git-gutter: var(--forge-tree-indent, var(--semantic-dimension-space-padding-small));
+	--git-inset: var(--forge-tree-inset, var(--semantic-dimension-space-padding-x-small));
+	--git-icon: var(--forge-tree-icon, var(--semantic-dimension-size-x-small));
+	--git-tool: var(--forge-tree-tool, var(--semantic-dimension-size-small));
 	--git-radius: var(--forge-control-radius, var(--semantic-dimension-radius-medium));
 	--git-border: var(--semantic-dimension-border-width-default) solid var(--semantic-color-border-edge);
-	--git-hover: var(--semantic-color-background-fill-ghost-neutral-hover);
+	--git-hover: var(--forge-selected, var(--semantic-color-background-fill-ghost-neutral-hover));
 	--git-raised: var(--semantic-color-background-fill-secondary);
 	display: flex;
 	flex: 1 1 auto;
 	flex-direction: column;
 	min-inline-size: 0;
 	min-block-size: 0;
-	font: var(--semantic-typography-ui-secondary);
+	font: var(--forge-label, var(--semantic-typography-ui-secondary));
 	color: var(--semantic-color-text-primary);
 }
 
@@ -47,10 +47,10 @@
 
 .sidebar :is(button, input, select):disabled {
 	cursor: default;
-	opacity: var(--semantic-number-opacity-disabled);
+	opacity: var(--forge-disabled, var(--semantic-number-opacity-disabled));
 }
 
-.icon, .mark {
+.icon {
 	inline-size: var(--git-icon);
 	block-size: var(--git-icon);
 	flex: none;
@@ -76,7 +76,7 @@
 	flex: none;
 	block-size: calc(var(--semantic-dimension-size-medium) + var(--semantic-dimension-space-padding-xx-small));
 	padding-inline: var(--semantic-dimension-space-control-padding-inline-medium) var(--git-gutter);
-	font: var(--semantic-typography-ui-primary);
+	font: var(--forge-body, var(--semantic-typography-ui-primary));
 	font-weight: var(--semantic-font-weight-ui-emphasis);
 }
 
@@ -90,23 +90,22 @@
 }
 
 .viewMenu {
-	position: absolute;
-	inset-inline-end: var(--git-gutter);
-	inset-block-start: calc(100% - var(--semantic-dimension-border-width-default));
-	z-index: 5;
-	min-inline-size: 60%;
-	max-inline-size: calc(100% - 2 * var(--git-gutter));
-	padding: var(--git-inset);
-	background: var(--git-raised);
-	border: var(--git-border);
-	border-radius: var(--git-radius);
-	box-shadow: var(--semantic-shadow-popup);
-	font: var(--semantic-typography-ui-secondary);
+	display: grid;
+	padding: var(--forge-tight, var(--semantic-dimension-space-gap-x-small));
+	font: var(--forge-label, var(--semantic-typography-ui-secondary));
 }
 
-.viewMenu button {
-	inline-size: 100%;
-	min-block-size: var(--git-control);
+.viewMenu label {
+	display: flex;
+	align-items: center;
+	gap: var(--forge-gap, var(--semantic-dimension-space-gap-small));
+	min-block-size: var(--forge-row, var(--semantic-dimension-size-medium));
+	padding-inline: var(--forge-gap, var(--semantic-dimension-space-gap-small));
+	border-radius: var(--forge-control-radius, var(--semantic-dimension-radius-medium));
+}
+
+.viewMenu label:hover {
+	background: var(--forge-selected, var(--semantic-color-background-fill-ghost-neutral-hover));
 }
 
 .stack, .part, .partBody {
@@ -187,7 +186,7 @@
 
 .groupHeading {
 	block-size: var(--git-control);
-	font: var(--semantic-typography-ui-tertiary);
+	font: var(--forge-caption, var(--semantic-typography-ui-tertiary));
 	font-weight: var(--semantic-font-weight-ui-emphasis);
 	color: var(--semantic-color-text-secondary);
 }
@@ -225,7 +224,7 @@
 	padding: 0;
 	border: 0;
 	background: transparent;
-	font: var(--semantic-typography-ui-tertiary);
+	font: var(--forge-caption, var(--semantic-typography-ui-tertiary));
 }
 
 .sidebar .branch select:disabled {
@@ -275,7 +274,7 @@
 	block-size: var(--git-control);
 	border: var(--git-border);
 	white-space: nowrap;
-	font: var(--semantic-typography-ui-tertiary);
+	font: var(--forge-caption, var(--semantic-typography-ui-tertiary));
 }
 
 .sidebar .primary {
@@ -324,9 +323,9 @@
 	padding-inline: var(--git-inset);
 	text-align: center;
 	border-radius: var(--semantic-dimension-radius-full);
-	font: var(--semantic-typography-ui-tertiary);
+	font: var(--forge-caption, var(--semantic-typography-ui-tertiary));
 	font-weight: var(--semantic-font-weight-ui-selected);
-	font-variant-numeric: tabular-nums;
+	font-variant-numeric: var(--forge-numbers, tabular-nums);
 	background: var(--git-raised);
 	color: var(--semantic-color-text-secondary);
 }
@@ -364,7 +363,7 @@
 
 .code {
 	flex: 0 0 var(--git-icon);
-	font: var(--semantic-typography-ui-tertiary);
+	font: var(--forge-caption, var(--semantic-typography-ui-tertiary));
 	font-weight: var(--semantic-font-weight-ui-emphasis);
 	text-align: center;
 	color: var(--semantic-color-text-warning);
@@ -422,19 +421,19 @@
 	border-radius: var(--semantic-dimension-radius-small);
 	background: var(--semantic-color-background-fill-secondary-information);
 	color: var(--semantic-color-text-on-secondary-fill-information);
-	font: var(--semantic-typography-ui-tertiary);
+	font: var(--forge-caption, var(--semantic-typography-ui-tertiary));
 }
 
 .hash {
 	flex: none;
 	color: var(--semantic-color-text-secondary);
-	font: var(--semantic-typography-ui-tertiary);
+	font: var(--forge-caption, var(--semantic-typography-ui-tertiary));
 	font-family: var(--semantic-font-family-code);
 }
 
 .author, .fileLabel small, .remoteLabel, .hint, .error {
 	color: var(--semantic-color-text-secondary);
-	font: var(--semantic-typography-ui-tertiary);
+	font: var(--forge-caption, var(--semantic-typography-ui-tertiary));
 }
 
 .hint, .error {
