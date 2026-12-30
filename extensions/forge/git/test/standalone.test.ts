@@ -164,10 +164,9 @@ it("records native writes from a session worker after an answer or a stop, witho
 		const git = await ctx.get(ProjectGit, { workspace, ...location });
 		const list = { op: "dialogue-list", path: "", text: "", version: "" };
 		await git.query(list, ctx);
-		const savedBoth = Promise.withResolvers<void>();
+		const parentSaved = saved("Write and delegate");
+		const childSaved = saved("Write a child file");
 		const bounded = withAbortSignal(AbortSignal.timeout(20_000), ctx);
-		let notifications = 0;
-		const sub = await git.changed.on(() => { if (++notifications === 2) savedBoth.resolve(); }, bounded);
 		const respond: FauxResponseFactory = (request) => {
 			const last = request.messages.at(-1);
 			const content = last?.content;
@@ -182,18 +181,21 @@ it("records native writes from a session worker after an answer or a stop, witho
 			return fauxAssistantMessage([fauxText("done")]);
 		};
 		harness!.respond(Array.from({ length: 12 }, () => respond));
-		try {
+		{
 			assert.equal((await harness!.ask("Write and delegate", bounded)).status, "done");
 			const tool = harness!.results().find(({ tool }) => tool === "codemode");
 			assert.ok(tool && !tool.isError, JSON.stringify(harness!.results()));
-			await awaitWithContext(savedBoth.promise, bounded);
+			await awaitWithContext(Promise.all([parentSaved, childSaved]), bounded);
 			const { results } = JSON.parse(await git.query(list, ctx)) as { results: { key: string; files: { name: string }[] }[] };
 			const main = results.find((record) => record.files.some(({ name }) => name === "parent.txt"));
 			const child = results.find((record) => record.files.some(({ name }) => name === "child.txt"));
 			assert.deepEqual(main?.files.map(({ name }) => name), ["parent.txt"]);
 			assert.deepEqual(child?.files.map(({ name }) => name), ["child.txt"]);
 			assert.notEqual(main!.key.split(":")[1], child!.key.split(":")[1]);
-		} finally { sub.stop(); }
+			const parentView = JSON.parse(await git.query({ ...list, path: `${session}:1` }, ctx)).results.find((record: { key: string }) => record.key === main!.key);
+			assert.deepEqual(parentView?.files.map(({ name }: { name: string }) => name).sort(), ["child.txt", "parent.txt"]);
+			assert.equal(parentView.aggregate, true);
+		}
 	}, context);
 	await harness.close(context);
 	harness = undefined;

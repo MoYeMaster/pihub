@@ -20,6 +20,12 @@ export class ToolChanges {
 		return this.runs.has(`${owner}:${scope}`);
 	}
 
+	/** A delegation identifies a run but is not itself a worktree mutation. */
+	register(owner: string, scope: string) {
+		const key = `${owner}:${scope}`;
+		if (!this.runs.has(key)) this.runs.set(key, { changes: new Map(), uncertain: new Set(), incomplete: false });
+	}
+
 	/** Registers a captured baseline before letting the tool run. */
 	begin(owner: string, task: number, scope: string, path: string, base?: string) {
 		const id = `${owner}:${task}`;
@@ -40,8 +46,7 @@ export class ToolChanges {
 			}
 		}
 		this.calls.set(id, call);
-		const key = `${owner}:${scope}`;
-		if (!this.runs.has(key)) this.runs.set(key, { changes: new Map(), uncertain: new Set(), incomplete: false });
+		this.register(owner, scope);
 	}
 
 	/** Attributes only the files whose ownership was unambiguous throughout the tool call. */
@@ -116,4 +121,35 @@ export function rawDeltas(raw: string): Delta[] {
 		deltas.push({ path: fields[i + 1]!, before: { mode: beforeMode!, oid: beforeOid! }, after: { mode: afterMode!, oid: afterOid! } });
 	}
 	return deltas;
+}
+
+/** Merge only uniquely connected blob versions. Never bridge unrelated edits or count duplicate copies. */
+export function mergeRunDeltas(runs: readonly Delta[][]) {
+	const byPath = new Map<string, Delta[]>();
+	for (const run of runs) for (const delta of run) {
+		let versions = byPath.get(delta.path);
+		if (!versions) byPath.set(delta.path, versions = []);
+		versions.push(delta);
+	}
+	const deltas: Delta[] = [];
+	let incomplete = false;
+	for (const [path, versions] of byPath) {
+		if (versions.length === 1) { deltas.push(versions[0]!); continue; }
+		// Find the only chain start, regardless of which conversation started first.
+		const starts = versions.filter((delta) => !versions.some((other) => other !== delta && sameBlob(other.after, delta.before)));
+		if (starts.length !== 1) { incomplete = true; continue; }
+		const first = starts[0]!;
+		const remaining = new Set(versions);
+		remaining.delete(first);
+		let last = first;
+		while (remaining.size) {
+			const next = [...remaining].filter((delta) => sameBlob(delta.before, last.after));
+			if (next.length !== 1) break;
+			last = next[0]!;
+			remaining.delete(last);
+		}
+		if (remaining.size) { incomplete = true; continue; }
+		if (!sameBlob(first.before, last.after)) deltas.push({ path, before: first.before, after: last.after });
+	}
+	return { deltas, incomplete };
 }
