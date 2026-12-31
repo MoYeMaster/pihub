@@ -180,7 +180,10 @@ export class LspClient {
 		return this.#closing;
 	}
 
-	async #initialize({ initializationOptions, completionSnippets }: LspLaunch, signal: AbortSignal): Promise<void> {
+	async #initialize(
+		{ initializationOptions, completionSnippets, startupNotifications }: LspLaunch,
+		signal: AbortSignal,
+	): Promise<void> {
 		const params: InitializeParams = {
 			processId: process.pid,
 			clientInfo: { name: "Forge Editor" },
@@ -208,6 +211,7 @@ export class LspClient {
 		const sync = capabilities.textDocumentSync;
 		this.#sync = typeof sync === "number" ? { openClose: sync !== 0, change: sync } : (sync ?? {});
 		await this.#notify("initialized", {}, signal);
+		for (const { method, params } of startupNotifications ?? []) await this.#notify(method, params, signal);
 	}
 
 	#request<T>(method: string, params: object | null, signal = this.ended, timeout = 5_000): Promise<T> {
@@ -222,9 +226,7 @@ export class LspClient {
 	#notify(method: string, params: object | null, signal = this.ended, timeout = 5_000): Promise<void> {
 		return this.#bounded(
 			() =>
-				params === null
-					? this.#connection.sendNotification(method)
-					: this.#connection.sendNotification(method, params),
+				params === null ? this.#connection.sendNotification(method) : this.#connection.sendNotification(method, params),
 			signal,
 			timeout,
 		);

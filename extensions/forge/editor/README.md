@@ -4,7 +4,7 @@ Forge Editor 用 CodeMirror 6 替代本地项目中可编辑文件的静态文�
 
 ## 安装
 
-在仓库根目录执行 `npm --prefix extensions ci --ignore-scripts --omit=dev`。在 Roam 的 **Plugins → Add plugin** 选择 `D:\pihub\extensions`；也可以用 CLI 安装这个目录。该来源包含 `forge.editor` 和可以独立开关的 Pigdev 语言插件：`pigdev.godotscript`、`pigdev.json`、`pigdev.yaml`、`pigdev.html-css` 和 `pigdev.javascript-typescript`。不要单独添加这些子目录。不需要 `forge.ui`；如果已启用它，Forge 的项目文件标签也会使用编辑器。
+在仓库根目录执行 `npm --prefix extensions ci --ignore-scripts --omit=dev`。在 Roam 的 **Plugins → Add plugin** 选择 `D:\pihub\extensions`；也可以用 CLI 安装这个目录。该来源包含 `forge.editor` 和可以独立开关的 Pigdev 语言插件：`pigdev.csharp`、`pigdev.godot`、`pigdev.godotscript`、`pigdev.json`、`pigdev.yaml`、`pigdev.html-css` 和 `pigdev.javascript-typescript`。不要单独添加这些子目录。不需要 `forge.ui`；如果已启用它，Forge 的项目文件标签也会使用编辑器。
 
 ## 编辑
 
@@ -25,3 +25,9 @@ Markdown 默认在可视模式打开，也可以切换到源码模式。两种�
 启用对应的 Pigdev 插件后，插件可在首次需要语言服务时，通过 npm 把固定版本工具安装到当前 Pi 的数据目录。本过程不运行 npm 生命周期脚本、不修改项目的依赖清单。服务器进程按需启动，空闲文档关闭后退出。可用的语义补全、诊断和定义跳转取决于语言服务器。支持定义的语言可以跳转（`Ctrl` / `Cmd` + 点击、`F12`，或编辑区底部的按钮）；跳转只打开本项目内的文件。设置 `FORGE_EDITOR_AUTO_INSTALL=0` 可关闭自动下载，已安装的语言服务器仍可复用。
 
 其他可信 Roam 插件可通过 `contract.server.ts` 的 `lspProvider` 注册语言：按扩展名选择，解析项目根目录，返回 stdio 或 IPv4 回环 TCP 启动描述。宿主不会执行从网页提供的命令或连接网页提供的端口。`contract.web.ts` 的 `EditorLanguages` 接受解析器名称或声明式高亮规则，不要求贡献者安装另一份 CodeMirror。完整示例见 `extensions/pigdev/godotscript`。
+
+### C# 和 Godot C#
+
+启用 `pigdev.csharp` 后，`.cs` 文件可直接高亮。语义功能需要 .NET 10 SDK。首次使用时插件从 NuGet 自动安装固定版本的 Roslyn Language Server 到 Pi 数据目录的 `forge-editor` 缓存，不需要全局安装。`FORGE_EDITOR_AUTO_INSTALL=0` 禁止下载；也可用 `PIGDEV_ROSLYN_PATH` 指定自己的服务器可执行文件或 DLL 绝对路径。Roslyn 使用 MSBuild 加载项目，只在可信项目中启用。
+
+从当前文件向上查找到工作区边界，优先加载目录中唯一的 `.sln` 或 `.slnx`，否则加载最近的 `.csproj`。额外启用 `pigdev.godot` 后，最近的 C# 项目目录同时含 `project.godot` 时，优先加载该目录的 `.csproj`。请先用 Godot .NET 版生成项目并还原依赖。GDScript 仍由 `pigdev.godotscript` 提供。

@@ -22,6 +22,8 @@ export type LspLaunch = (
 	env?: Readonly<Record<string, string>>;
 	/** Provider settings included in the standard LSP initialize request. */
 	initializationOptions?: unknown;
+	/** Project selection messages sent after initialized, before opening documents. */
+	startupNotifications?: readonly { method: string; params: object }[];
 	/** Trusted server configuration keyed by exact LSP workspace/configuration section. */
 	settings?: Readonly<Record<string, unknown>>;
 	/** Some servers only offer completion if the client can insert snippet defaults. */

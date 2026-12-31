@@ -1,0 +1,4 @@
+{
+	"formatter": { "lineWidth": 120 },
+	"files": { "includes": ["src/**", "*.json", "src-tauri/tauri.conf.json"] }
+}

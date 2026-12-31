@@ -1,0 +1,8 @@
+{
+	"$schema": "https://pi.dev/schemas/pi-roam-plugin.schema.json",
+	"name": "pigdev.csharp",
+	"version": "0.1.0",
+	"title": "C#",
+	"description": "C# highlighting and Roslyn Language Server support for Forge Editor.",
+	"requires": ["forge.editor"]
+}

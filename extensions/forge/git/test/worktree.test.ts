@@ -197,6 +197,11 @@ it("project Git uses a real worktree for snapshots, safe switching, diffs and bu
 		assert.deepEqual(finished.files.map((f) => [f.name, f.status, f.additions, f.deletions]), [
 			["a.txt", "M", 1, 0], ["erase.txt", "D", 0, 1], ["multi.txt", "M", 2, 2], ["new.txt", "A", 2, 0],
 		]);
+		// A later edit excludes one file from net totals, not from the original prompt's diff.
+		put("tracked/new.txt", "external edit\n");
+		const sidebar = await track("dialogue-list", "", "uncommitted");
+		assert.deepEqual(sidebar?.results.find((row) => row.key === "native-99:1:99"), finished);
+		put("tracked/new.txt", "one\ntwo\n");
 		// Partial hunk revert changes only that hunk, then file and whole-diff revert restore the baseline.
 		const firstHunk = await track("dialogue-revert-hunk", "native-99:1:99", JSON.stringify({ file: "multi.txt", hunk: 0 }));
 		assert.deepEqual(firstHunk?.reverts.hunks, ["multi.txt#0"]);

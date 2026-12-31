@@ -1,0 +1,8 @@
+{
+	"$schema": "https://pi.dev/schemas/pi-roam-plugin.schema.json",
+	"name": "pigdev.godot",
+	"version": "0.1.0",
+	"title": "Godot C#",
+	"description": "Detect Godot C# projects and load their projects in Roslyn.",
+	"requires": ["pigdev.csharp"]
+}

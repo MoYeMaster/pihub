@@ -11,6 +11,8 @@
 	"chord": {
 		"plugins": [
 			"forge/editor",
+			"pigdev/csharp",
+			"pigdev/godot",
 			"pigdev/godotscript",
 			"pigdev/json",
 			"pigdev/yaml",

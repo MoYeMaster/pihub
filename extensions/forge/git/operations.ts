@@ -578,7 +578,7 @@ async function dialogues(env: ExecutionEnv, root: string, cacheKey: string, { op
 			}
 			hasHead = true;
 		} catch { /* A folder without Git still has tool history. */ }
-		const matched = new Map<DialogueRecord, Delta[]>();
+		const matched = new Set<DialogueRecord>();
 		const groups = new Map<string, DialogueFile[]>();
 		for (const [name, versions] of history) {
 			const current = await target(name).catch(() => undefined);
@@ -609,23 +609,15 @@ async function dialogues(env: ExecutionEnv, root: string, cacheKey: string, { op
 			}
 			for (const { owner, delta, turns } of segments) {
 				if (delta.before === delta.after) continue;
-				for (const record of turns) {
-					const selected = matched.get(record) ?? [];
-					selected.push(delta);
-					matched.set(record, selected);
-				}
+				for (const record of turns) matched.add(record);
 				const files = groups.get(owner) ?? [];
 				files.push(await describe(cacheKey, delta));
 				groups.set(owner, files);
 			}
 		}
 		const conversations = [...groups].map(([identity, files]) => ({ identity, files, ...counts(files) }));
-		const rows = records.reverse().flatMap((record) => {
-			const selected = matched.get(record);
-			if (!selected || !groups.has(identity(record.key))) return [];
-			const files = (record.files ?? []).filter((file) => selected.some((d) => d.path === file.path));
-			return [{ ...record, files, ...counts(files) }];
-		});
+		// Pending changes select turns, never trim the historical files shown under a prompt.
+		const rows = records.reverse().filter((record) => matched.has(record));
 		return { rows, conversations };
 	}
 
@@ -649,7 +641,9 @@ async function dialogues(env: ExecutionEnv, root: string, cacheKey: string, { op
 			}
 			if (project) {
 				const { rows, conversations } = await pending(records);
-				return { results: rows.filter((r) => !path || r.key.startsWith(path + ":")).map(summary), conversations, pending: [] };
+				const visible = rows.filter((r) => !path || r.key.startsWith(path + ":"));
+				const turns = await Promise.all(visible.map((r) => aggregateRecord(r, state)));
+				return { results: turns.map(summary), conversations, pending: [] };
 			}
 			const shown = path.split(":").length === 2 ? await Promise.all(records.map((r) => aggregateRecord(r, state))) : records;
 			return { results: shown.map(summary), pending: [] };
