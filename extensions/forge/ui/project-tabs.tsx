@@ -5,7 +5,7 @@ import { MachineId } from "@earendil-works/pi-roam/v1/environments";
 import { Files, type FileContent } from "@earendil-works/pi-roam/v1/files";
 import { ChatBubbleIcon, CloseIcon, DescriptionIcon, ErrorLine, HostedView, TerminalIcon, plugin, slotOf, useAction, useComponent, useHeld, useHost, usePageSlot, useRegistry, useWorkspace } from "@earendil-works/pi-roam/v1/web";
 import { SessionFrame } from "@earendil-works/pi-roam/v1/web/coding";
-import { FilePane, TextFileEditor, TextFileSaveTarget } from "@earendil-works/pi-roam/v1/web/files";
+import { FilePane, FileViewers, TextFileEditor, TextFileSaveTarget } from "@earendil-works/pi-roam/v1/web/files";
 import { CommandScopeProvider, useKeyedCommandScopes, useViewOrder } from "@earendil-works/pi-roam/v1/web/kit";
 import { PaneShown, usePaneShown } from "@earendil-works/pi-roam/v1/web/layout";
 import { useMainConversation } from "@earendil-works/pi-roam/v1/web/sessions";
@@ -16,6 +16,7 @@ import { ui } from "./settings.tsx";
 import { TabDraft } from "./tab-draft.tsx";
 import { FeedbackService, type ConversationChangeTab, type GitDiff } from "./contract.web.ts";
 import { RegionContextMenu } from "./context-menu.tsx";
+import { ProjectViewer } from "./project-viewer.tsx";
 
 export type ChatFile = { session: SessionId; machine: MachineId; path: string };
 
@@ -281,10 +282,25 @@ export function ProjectFileActions({ workspace, tab, toggle }: {
 
 function ProjectFile({ workspace, tab, hidden }: { workspace: WorkspaceId; tab: Extract<ProjectTab, { kind: "file" }>; hidden: boolean }) {
   const Editor = useComponent(TextFileEditor);
+  const registered = useRegistry(FileViewers);
+  const shown = usePaneShown();
+  const name = lastName(tab.path);
+  const dot = name.lastIndexOf(".");
+  const extension = dot > 0 ? name.slice(dot + 1).toLowerCase() : "";
+  // Markdown and HTML still open in their editors. Text models also offer their source.
+  const viewer = Array.from(registered?.values() ?? []).find(({ value }) =>
+    (value.holds === "bytes" || value.viewer.startsWith("forge.preview.")) && value.extensions.includes(extension))?.value;
+  const [mode, setMode] = useState<"initial" | "source" | "preview">("initial");
+  const source = mode === "source";
+  const fallback = <ProjectFilePreview workspace={workspace} tab={tab} />;
+  const text = Editor ? <Editor workspace={workspace} machine={tab.machine} path={tab.path} fallback={fallback} /> : fallback;
   return (
-    <section className="forge-ui-file-preview" aria-label={tab.title} hidden={hidden} style={Editor ? { flex: 1, minHeight: 0 } : undefined}>
-      {Editor ? <Editor workspace={workspace} machine={tab.machine} path={tab.path}
-        fallback={<ProjectFilePreview workspace={workspace} tab={tab} />} /> : <ProjectFilePreview workspace={workspace} tab={tab} />}
+    <section className="forge-ui-file-preview" aria-label={tab.title} hidden={hidden} style={Editor || viewer ? { flex: 1, minHeight: 0 } : undefined}>
+      {viewer?.holds === "text" && <button type="button" onClick={() => setMode(source ? "preview" : "source")}>{source ? "预览模型" : "查看源码"}</button>}
+      {viewer && !source && shown && <ProjectViewer workspace={workspace} machine={tab.machine} path={tab.path} viewer={viewer} />}
+      {!viewer ? text : viewer.holds === "text" && mode !== "initial" && <div hidden={!source} style={{ height: "calc(100% - 32px)" }}>
+        <PaneShown value={shown && source}>{text}</PaneShown>
+      </div>}
     </section>
   );
 }

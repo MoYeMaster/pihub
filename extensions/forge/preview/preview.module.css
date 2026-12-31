@@ -1,0 +1,67 @@
+.document,
+.model {
+	--edge: color-mix(in srgb, currentColor 16%, transparent);
+	border: 1px solid var(--edge);
+	border-radius: 8px;
+	overflow: hidden;
+	background: color-mix(in srgb, currentColor 3%, transparent);
+}
+.document header,
+.model header {
+	display: flex;
+	gap: 12px;
+	align-items: center;
+	justify-content: space-between;
+	padding: 8px 12px;
+	font-size: 12px;
+}
+.document select,
+.model button {
+	color: inherit;
+	background: transparent;
+	border: 1px solid var(--edge);
+	border-radius: 6px;
+	padding: 5px 8px;
+	max-width: 55%;
+}
+.document option {
+	color: CanvasText;
+	background: Canvas;
+}
+.document article {
+	color: #202631;
+	background: #fff;
+	padding: clamp(12px, 4%, 48px);
+	overflow: auto;
+	max-height: 68vh;
+	line-height: 1.65;
+	overflow-wrap: anywhere;
+}
+.document p,
+.document td {
+	white-space: pre-wrap;
+}
+.document img {
+	max-width: 100%;
+}
+.document table {
+	border-collapse: collapse;
+	font-size: 13px;
+}
+.document td {
+	min-width: 6em;
+	max-width: 32em;
+	padding: 4px 8px;
+	border: 1px solid #dae1e8;
+}
+.document tr:first-child td {
+	background: #eff3f7;
+	font-weight: 600;
+}
+.model canvas {
+	display: block;
+	background-image: radial-gradient(var(--edge) 1px, transparent 1px);
+	background-size: 18px 18px;
+	width: 100%;
+	height: clamp(220px, 60vh, 800px);
+}

@@ -6,6 +6,7 @@ Forge 在 Pi Roam 与 pi-coding-agent 的现有运行时上维护扩展，不另
 | --- | --- |
 | 工作台 | `ui`、`git`、`usage`、`explorer` 按需独立安装。会话由原生 `pi.sessions` 管理。 |
 | 编辑器 | [Forge Editor](editor/README.md) 和五个 Pigdev 语言插件从 `extensions` 安装。语言插件可单独开关，运行时依赖 Editor。 |
+| 多媒体预览 | [Forge Preview](preview/README.md)，独立安装。会话与项目文件标签支持 Office、3D 模型和原生媒体查看器。 |
 | 可视化项目内容 | `space`，独立安装；启用 `ui` 后接入项目内容树和标签页。见 [Forge Space](space/README.md)。 |
 
 ## 开发与启用

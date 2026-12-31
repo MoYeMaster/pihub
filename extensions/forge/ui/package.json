@@ -1,6 +1,6 @@
 {
   "name": "forge-ui",
-  "version": "0.7.24",
+  "version": "0.7.25",
   "type": "module",
   "description": "Pi Roam 的项目切换、双区标签栏和界面主题",
   "keywords": ["pi-roam-plugin"],

@@ -1,0 +1,11 @@
+{
+  "extends": "@earendil-works/pi-roam/tsconfig.plugin.json",
+  "compilerOptions": { "customConditions": ["source"] },
+  "include": [
+    "../../../apps/roam/src/api/v1/web/css.d.ts",
+    "../../../apps/roam/src/api/v1/testing/in-page/built-ins.d.ts",
+    "*.ts",
+    "*.tsx",
+    "test/*.tsx"
+  ]
+}

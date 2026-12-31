@@ -1,0 +1,9 @@
+{
+  "name": "forge.preview",
+  "version": "0.1.0",
+  "title": "Forge Preview",
+  "description": "Read-only Office and 3D previews for Files and Forge project tabs.",
+  "requires": [
+    "pi.files"
+  ]
+}
