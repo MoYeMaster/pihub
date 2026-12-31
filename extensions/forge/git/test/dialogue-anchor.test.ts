@@ -44,7 +44,7 @@ test("a result still anchors its run when the corresponding tool call has been p
 	assert.equal(dialogueAnchor([activity], dialogueAnchorEntries([result]), 20, 24), activity);
 });
 
-test("scope cards to exact parent or child transcript; unmounted historical anchors survive for that transcript's footer", () => {
+test("scope cards to exact parent or child transcript; wait until the matching historical answer mounts", () => {
 	const dom = new JSDOM(`<main class="forge-ui-chat-presentation">
 		<section data-transcript="1"><div data-row-key="parent" data-scroll-anchor="entry:10"><div data-transcript-answer="final"></div></div>
 			<section data-transcript="2"><div data-row-key="child" data-scroll-anchor="entry:20"><div data-transcript-answer="final"></div></div></section>
@@ -67,5 +67,46 @@ test("scope cards to exact parent or child transcript; unmounted historical anch
 		assert.deepEqual(dialoguePlacements("session:1", records, parent, parentTargets, new Map()).map(({ element }) => element), [undefined, undefined]);
 		parent.prepend(parentRow);
 		assert.equal(dialoguePlacements("session:1", records, parent, dialogueTargets(parent), new Map())[0]?.element, parentRow.firstElementChild);
+	} finally { dom.window.close(); }
+});
+
+test("reload without an end checkpoint never mounts a diff on a prompt or the next turn", () => {
+	const dom = new JSDOM(`<section data-transcript="1">
+		<div data-row-key="a:10" data-scroll-anchor="entry:419"><article data-transcript-answer="final"></article></div>
+		<div data-row-key="user" data-scroll-anchor="entry:420"></div>
+		<div data-row-key="act:user" data-scroll-anchor="run:tool"></div>
+		<div data-row-key="a:11" data-scroll-anchor="entry:425"><article data-transcript-answer="note"></article></div>
+		<div data-row-key="a:12" data-scroll-anchor="entry:430"><article data-transcript-answer="final"></article></div>
+		<div data-row-key="next" data-scroll-anchor="entry:431"></div>
+		<div data-row-key="a:13" data-scroll-anchor="entry:440"><article data-transcript-answer="final"></article></div>
+	</section>`);
+	try {
+		const transcript = dom.window.document.querySelector("section")!;
+		const key = "session:1:420";
+		const locate = (last?: number) => dialoguePlacements("session:1", [{ key, last, status: "interrupted" }],
+			transcript, dialogueTargets(transcript), new Map())[0]?.element;
+		const answer = transcript.querySelector<HTMLElement>('[data-scroll-anchor="entry:430"]')!;
+		assert.equal(locate(), answer.firstElementChild);
+		assert.equal(locate(430), answer.firstElementChild);
+		assert.equal(locate(420), undefined);
+		answer.remove();
+		assert.equal(locate(), undefined);
+		assert.equal(locate(430), undefined);
+		transcript.querySelector('[data-row-key="next"]')!.before(answer);
+		assert.equal(locate(), answer.firstElementChild);
+	} finally { dom.window.close(); }
+});
+
+test("only the current generation's streaming answer can take over the live card", () => {
+	const dom = new JSDOM(`<section data-transcript="1">
+		<div data-row-key="user" data-scroll-anchor="entry:10"></div>
+		<div data-row-key="a:55" data-scroll-anchor="a:55"><article data-transcript-answer="note"></article></div>
+	</section>`);
+	try {
+		const transcript = dom.window.document.querySelector("section")!;
+		const locate = (timestamp: number) => dialoguePlacements("session:1", [{ key: "session:1:10", status: "tracking" }],
+			transcript, dialogueTargets(transcript), new Map(), { first: 10, timestamp })[0]?.element;
+		assert.equal(locate(55), transcript.querySelector("article"));
+		assert.equal(locate(56), undefined);
 	} finally { dom.window.close(); }
 });

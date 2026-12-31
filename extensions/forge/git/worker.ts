@@ -6,6 +6,8 @@ import { chord, defineExtension, GenerationTask, hook, LiveDoc, ToolTask } from 
 import { HarnessPlugins, SessionHarness } from "@earendil-works/pi-roam/v1/worker/harness";
 import { DialogueTracking, type ToolEvent } from "./contract.ts";
 import { app } from "./plugin.ts";
+import { shellTargets } from "./shell-targets.ts";
+import { dependencyLock } from "./tracking.ts";
 
 export default defineFacet((host) => {
 	contribute(host, app.id("tracking"), (self) => {
@@ -22,23 +24,25 @@ export default defineFacet((host) => {
 					const taskKey = `${api.conversationId}:${api.taskId}`;
 					const args = call.arguments;
 					const delegation = call.name === "pi__subagents__tools__spawn" || call.name === "pi__subagents__tools__send";
-					const file = call.name === "write" || call.name === "edit" ? args.path
-						: call.name === "bash" || call.name === "powershell" || delegation ? "" : undefined;
-					// The hook sees the tool's JSON arguments, not its TypeScript parameters.
-					if (typeof file !== "string" || calls.has(taskKey)) return;
+					// Tool arguments are untrusted JSON. Never infer targets from the working tree.
+					const files = (call.name === "write" || call.name === "edit") && typeof args.path === "string" && args.path && !dependencyLock(args.path)
+						? [args.path] : (call.name === "bash" || call.name === "powershell") && typeof args.command === "string"
+							? shellTargets(args.command) : [];
+					if ((!files.length && !delegation) || calls.has(taskKey)) return;
 					try {
 						const run = (await api.snapshot(LiveDoc, api.conversationId, context))?.run;
 						if (run?.first === undefined) return;
 						const open = harness.value;
 						const at = await open?.location(conversationKey(api.conversationId), context);
 						if (!open || !at) return;
-						let absolute = "";
-						if (call.name === "edit" || call.name === "write") {
-							if (!file) return;
+						const absolute: string[] = [];
+						if (files.length) {
 							const env = await open.env(at, context);
-							const path = await env?.absolutePath(file, context);
-							if (!path?.ok) return;
-							absolute = path.value;
+							for (const file of files) {
+								const path = await env?.absolutePath(file, context);
+								if (path?.ok) absolute.push(path.value);
+							}
+							if (!absolute.length) return;
 						}
 						const first = await api.entry(run.first, context);
 						// An owned conversation stays a subagent when a person sends it a new task.
@@ -67,7 +71,7 @@ export default defineFacet((host) => {
 							.flatMap((part) => part.type === "text" ? [part.text] : []).join(" ") || "")
 							.trim().replace(/\s+/g, " ").slice(0, 180);
 						const event: ToolEvent = { kind: "before", conversation: api.conversationId,
-							first: run.first, worker, at, task: api.taskId, file: absolute, title,
+							first: run.first, worker, at, task: api.taskId, file: absolute[0] ?? "", others: absolute.slice(1), title,
 							...(delegation ? { delegation: true } : {}), ...(subagent ? { subagent: true } : {}), ...(source ? { source } : {}) };
 						if (!delegation) calls.set(taskKey, event);
 						// Durable replaces the generation task between rounds; the first entry remains the run's anchor.
@@ -112,7 +116,7 @@ export default defineFacet((host) => {
 async function record(event: ToolEvent, context: Context): Promise<boolean> {
 	try {
 		const deadline = AbortSignal.timeout(event.kind === "end" ? 15_000 : 6_000);
-		// A cancelled tool or run still has to close the snapshot it opened.
+		// A cancelled tool or run still has to close its tracking window.
 		const bounded = withAbortSignal(deadline, event.kind === "before" ? context : withoutAbortSignal(context));
 		return await chord(async (ctx) => (await ctx.get(DialogueTracking, {})).record(event, ctx), bounded);
 	} catch (error) {

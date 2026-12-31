@@ -6,8 +6,9 @@ import { dirname, join, resolve } from "node:path";
 import { it } from "node:test";
 import { BACKGROUND_CONTEXT as context } from "@earendil-works/pi-roam/v1";
 import type { ExecutionEnv } from "@earendil-works/pi-roam/v1/server";
-import { execute, type DialogueFile } from "../operations.ts";
+import { execute as dispatch, type DialogueFile } from "../operations.ts";
 import type { ToolEvent } from "../contract.ts";
+import { shellTargets } from "../shell-targets.ts";
 import { parsePatch } from "../patch.ts";
 import { gitMarks, markOf, type GitRow } from "../status.ts";
 
@@ -58,11 +59,16 @@ it("project Git uses a real worktree for snapshots, safe switching, diffs and bu
 		assert.equal(result.status, 0, result.stderr);
 		return result.stdout.trim();
 	};
-	let failSnapshot = false;
+	const dataDir = mkdtempSync(join(tmpdir(), "forge-journal-"));
+	const execute = (env: ExecutionEnv, folder: string, input: Parameters<typeof dispatch>[2], write: boolean, ctx: typeof context,
+		options?: Partial<NonNullable<Parameters<typeof dispatch>[5]>>) =>
+		dispatch(env, folder, input, write, ctx, { dataDir, machine: "test", ...options });
+	let failRead = false;
 	const host = {
 		id: "test",
+		fileInfo: async (path: string) => existsSync(path) ? { ok: true, value: { kind: "file", size: 1 } } : { ok: false, error: { code: "not_found" } },
 		joinPath: (parts: string[]) => ({ ok: true, value: join(...parts) }),
-		readTextFile: async (path: string) => existsSync(path) ? { ok: true, value: readFileSync(path, "utf8") } : { ok: false, error: { code: "not_found" } },
+		readTextFile: async (path: string) => failRead ? { ok: false, error: { code: "denied" } } : existsSync(path) ? { ok: true, value: readFileSync(path, "utf8") } : { ok: false, error: { code: "not_found" } },
 		writeFile: async (path: string, content: string) => { mkdirSync(dirname(path), { recursive: true }); writeFileSync(path, content); return { ok: true }; },
 		renameFile: async (from: string, to: string) => { renameSync(from, to); return { ok: true }; },
 		remove: async (path: string) => { rmSync(path, { force: true }); return { ok: true }; },
@@ -70,10 +76,7 @@ it("project Git uses a real worktree for snapshots, safe switching, diffs and bu
 		exists: (path: string) => ({ ok: true, value: existsSync(path) }),
 		exec(args: string[], options: { cwd: string; env: NodeJS.ProcessEnv;
 			onOutput: (text: string, _: undefined, info: { stream: string }) => void }) {
-			if (failSnapshot && args.at(-1) === "write-tree") {
-				failSnapshot = false;
-				return { ok: false, error: { message: "synthetic snapshot failure" } };
-			}
+			assert.ok(!args.includes("write-tree") && !args.includes("read-tree") && !args.includes("update-ref"));
 			const result = spawnSync(args[0], args.slice(1), {
 				cwd: options.cwd, env: { ...process.env, ...options.env }, encoding: "utf8",
 			});
@@ -164,56 +167,9 @@ it("project Git uses a real worktree for snapshots, safe switching, diffs and bu
 		run(["add", "tracked"]); run(["commit", "-m", "Tracking baseline"]);
 		const track = async (op: string, key: string, text = "") => await execute(
 			host, folder, { op, path: key, text, version: "" },
-			op.startsWith("dialogue-finish") || op.startsWith("dialogue-baseline") || op.startsWith("dialogue-revert"), context,
+			op.startsWith("dialogue-revert"), context,
 		) as DialogueResult | null;
-		assert.deepEqual(await track("dialogue-baseline", "session-one:main:1"), { tracked: true });
-		assert.equal(await track("dialogue-finish", "session-one:main:missing"), null);
-		put("tracked/a.txt", "a\nb\n"); put("tracked/new.txt", "one\ntwo\n"); rmSync(join(folder, "erase.txt"));
-		const changed = original.replace("line 2\n", "line two\n").replace("line 18\n", "line eighteen\n");
-		put("tracked/multi.txt", changed);
-		put("readme.txt", "outside after baseline\n");
-		const finished = await track("dialogue-finish", "session-one:main:1");
-		assert.ok(finished);
-		assert.equal(finished.files.length, 4);
-		assert.equal(finished.additions, 5);
-		assert.equal(finished.deletions, 3);
-		assert.deepEqual(finished.files.map((f) => [f.name, f.status, f.additions, f.deletions]), [
-			["a.txt", "M", 1, 0], ["erase.txt", "D", 0, 1], ["multi.txt", "M", 2, 2], ["new.txt", "A", 2, 0],
-		]);
-		// Partial hunk revert changes only that hunk, then file and whole-diff revert restore the baseline.
-		const firstHunk = await track("dialogue-revert-hunk", "session-one:main:1", JSON.stringify({ file: "tracked/multi.txt", hunk: 0 }));
-		assert.deepEqual(firstHunk?.reverts.hunks, ["tracked/multi.txt#0"]);
-		const mid = readFileSync(join(folder, "multi.txt"), "utf8").replace(/\r\n/g, "\n");
-		assert.match(mid, /line 2\n/);
-		assert.match(mid, /line eighteen\n/);
-		const secondHunk = await track("dialogue-revert-hunk", "session-one:main:1", JSON.stringify({ file: "tracked/multi.txt", hunk: 1 }));
-		assert.equal(secondHunk?.reverts.hunks?.length, 2);
-		assert.equal(readFileSync(join(folder, "multi.txt"), "utf8").replace(/\r\n/g, "\n"), original);
-		const revertedFile = await track("dialogue-revert-file", "session-one:main:1", "tracked/new.txt");
-		assert.deepEqual(revertedFile?.reverts.files, ["tracked/new.txt"]);
-		assert.equal(existsSync(join(folder, "new.txt")), false);
-		assert.equal(existsSync(join(folder, "erase.txt")), false);
-		const reverted = await track("dialogue-revert-all", "session-one:main:1");
-		assert.equal(reverted?.reverts.all, true);
-		assert.equal(readFileSync(join(folder, "erase.txt"), "utf8").replace(/\r\n/g, "\n"), "erase\n");
-		assert.deepEqual(["a.txt", "multi.txt", "erase.txt"].map((name) => readFileSync(join(folder, name), "utf8").replace(/\r\n/g, "\n")),
-			["a\n", original, "erase\n"]);
-		assert.equal(existsSync(join(folder, "new.txt")), false);
-		assert.equal(readFileSync(join(root, "readme.txt"), "utf8"), "outside after baseline\n");
-		assert.equal((await track("dialogue-revert-all", "session-one:main:1"))?.reverts.all, true);
-		put("tracked/a.txt", "later edit not part of completed turn\n");
-		assert.deepEqual(await track("dialogue-finish", "session-one:main:1"), reverted);
-		assert.match((await track("dialogue-diff", "session-one:main:1"))?.output ?? "", /\+one[\s\S]*\+two/);
-		assert.match((await track("dialogue-diff", "session-one:main:1", "tracked/new.txt"))?.output ?? "", /\+two/);
-		await assert.rejects(() => track("dialogue-diff", "session-one:main:1", "readme.txt"), /不在.*更改中/);
-		const listed = await track("dialogue-list", "");
-		assert.deepEqual(listed?.results.map((r) => r.key), ["session-one:main:1"]);
-		const outerList = await execute(host, root, { op: "dialogue-list", path: "", text: "", version: "" }, false, context);
-		assert.deepEqual(outerList, { results: [], pending: [] });
-		await assert.rejects(() => track("dialogue-diff", "session-one:main:1", "tracked/ghost.txt"), /不在.*更改中/);
-		assert.ok(existsSync(join(root, ".git", "forge-ui-dialogues.json")));
 
-		// Native tool windows do not attribute overlapping disjoint edits or edits between tools.
 		const signal = async (turn: number, kind: ToolEvent["kind"], file = "", session = turn, task = turn, conversation = 1,
 			extras: { delegation?: true; subagent?: true; source?: { conversation: number; task: number; mixed?: boolean }; interrupted?: boolean } = {}) => {
 			const key = `native-${session}:${conversation}:${turn}`;
@@ -225,6 +181,56 @@ it("project Git uses a real worktree for snapshots, safe switching, diffs and bu
 			return execute(host, folder, { op: "", path: key, text: "", version: "" }, true, context,
 				{ tracking: { event, file } });
 		};
+		const targets = ["a.txt", "erase.txt", "multi.txt", "new.txt"];
+		for (const [i, name] of targets.entries()) await signal(99, "before", name, 99, i);
+		put("tracked/a.txt", "a\nb\n"); put("tracked/new.txt", "one\ntwo\n"); rmSync(join(folder, "erase.txt"));
+		const changed = original.replace("line 2\n", "line two\n").replace("line 18\n", "line eighteen\n");
+		put("tracked/multi.txt", changed);
+		put("readme.txt", "outside after baseline\n");
+		for (const i of targets.keys()) await signal(99, "after", "", 99, i);
+		await signal(99, "end");
+		const finished = await track("dialogue-result", "native-99:1:99");
+		assert.ok(finished);
+		assert.equal(finished.files.length, 4);
+		assert.equal(finished.additions, 5);
+		assert.equal(finished.deletions, 3);
+		assert.deepEqual(finished.files.map((f) => [f.name, f.status, f.additions, f.deletions]), [
+			["a.txt", "M", 1, 0], ["erase.txt", "D", 0, 1], ["multi.txt", "M", 2, 2], ["new.txt", "A", 2, 0],
+		]);
+		// Partial hunk revert changes only that hunk, then file and whole-diff revert restore the baseline.
+		const firstHunk = await track("dialogue-revert-hunk", "native-99:1:99", JSON.stringify({ file: "multi.txt", hunk: 0 }));
+		assert.deepEqual(firstHunk?.reverts.hunks, ["multi.txt#0"]);
+		const mid = readFileSync(join(folder, "multi.txt"), "utf8").replace(/\r\n/g, "\n");
+		assert.match(mid, /line 2\n/);
+		assert.match(mid, /line eighteen\n/);
+		const secondHunk = await track("dialogue-revert-hunk", "native-99:1:99", JSON.stringify({ file: "multi.txt", hunk: 1 }));
+		assert.equal(secondHunk?.reverts.hunks?.length, 2);
+		assert.equal(readFileSync(join(folder, "multi.txt"), "utf8").replace(/\r\n/g, "\n"), original);
+		const revertedFile = await track("dialogue-revert-file", "native-99:1:99", "new.txt");
+		assert.deepEqual(revertedFile?.reverts.files, ["new.txt"]);
+		assert.equal(existsSync(join(folder, "new.txt")), false);
+		assert.equal(existsSync(join(folder, "erase.txt")), false);
+		const reverted = await track("dialogue-revert-all", "native-99:1:99");
+		assert.equal(reverted?.reverts.all, true);
+		assert.equal(readFileSync(join(folder, "erase.txt"), "utf8").replace(/\r\n/g, "\n"), "erase\n");
+		assert.deepEqual(["a.txt", "multi.txt", "erase.txt"].map((name) => readFileSync(join(folder, name), "utf8").replace(/\r\n/g, "\n")),
+			["a\n", original, "erase\n"]);
+		assert.equal(existsSync(join(folder, "new.txt")), false);
+		assert.equal(readFileSync(join(root, "readme.txt"), "utf8"), "outside after baseline\n");
+		assert.equal((await track("dialogue-revert-all", "native-99:1:99"))?.reverts.all, true);
+		put("tracked/a.txt", "later edit not part of completed turn\n");
+		assert.deepEqual(await track("dialogue-result", "native-99:1:99"), reverted);
+		assert.match((await track("dialogue-diff", "native-99:1:99"))?.output ?? "", /\+one[\s\S]*\+two/);
+		assert.match((await track("dialogue-diff", "native-99:1:99", "new.txt"))?.output ?? "", /\+two/);
+		await assert.rejects(() => track("dialogue-diff", "native-99:1:99", "readme.txt"), /不在.*更改中/);
+		const listed = await track("dialogue-list", "");
+		assert.deepEqual(listed?.results.map((r) => r.key), ["native-99:1:99"]);
+		const outerList = await execute(host, root, { op: "dialogue-list", path: "", text: "", version: "" }, false, context);
+		assert.deepEqual(outerList, { results: [], pending: [] });
+		await assert.rejects(() => track("dialogue-diff", "native-99:1:99", "ghost.txt"), /不在.*更改中/);
+		assert.ok(!existsSync(join(root, ".git", "forge-ui-dialogues.json")));
+
+		// Native tool windows do not attribute overlapping disjoint edits or edits between tools.
 		await signal(1, "before", "a.txt");
 		await signal(2, "before", "big.txt");
 		put("tracked/big.txt", "parallel\n".repeat(6001));
@@ -247,10 +253,10 @@ it("project Git uses a real worktree for snapshots, safe switching, diffs and bu
 			conversations: { identity: string; files: DialogueFile[]; additions: number }[];
 		};
 		const total = overview.conversations.find((item) => item.identity === "native-1:1");
-		assert.deepEqual(total?.files.map((file) => file.name), ["a.txt", "b.txt"]);
+		assert.deepEqual(total?.files.map((file) => file.name).sort(), ["a.txt", "b.txt"]);
 		assert.equal(total?.additions, 2);
-		const undo = await track("dialogue-revert-hunk", "native-1:1:1", JSON.stringify({ file: "tracked/a.txt", hunk: 0 }));
-		assert.deepEqual(undo?.reverts.hunks, ["tracked/a.txt#0"]);
+		const undo = await track("dialogue-revert-hunk", "native-1:1:1", JSON.stringify({ file: "a.txt", hunk: 0 }));
+		assert.deepEqual(undo?.reverts.hunks, ["a.txt#0"]);
 		await track("dialogue-revert-all", "native-1:1:1");
 		assert.equal(readFileSync(join(folder, "a.txt"), "utf8").trim(), "later edit not part of completed turn");
 		assert.equal(readFileSync(join(folder, "big.txt"), "utf8").match(/parallel/g)?.length, 6001);
@@ -263,13 +269,9 @@ it("project Git uses a real worktree for snapshots, safe switching, diffs and bu
 		await signal(4, "after");
 		await signal(3, "end");
 		await signal(4, "end");
-		for (const key of ["native-3:1:3", "native-4:1:4"]) {
-			const result = await track("dialogue-result", key);
-			assert.equal(result?.status, "uncertain");
-			assert.deepEqual(result?.files, []);
-		}
-		assert.ok((await track("dialogue-list", "", "uncommitted"))?.unattributed);
-		await signal(5, "before");
+		assert.equal(await track("dialogue-result", "native-3:1:3"), null);
+		assert.equal(await track("dialogue-result", "native-4:1:4"), null);
+		await signal(5, "before", "generated.txt");
 		put("tracked/generated.txt", "ambiguous\nexclusive\n");
 		await signal(5, "after");
 		await signal(5, "end");
@@ -294,14 +296,14 @@ it("project Git uses a real worktree for snapshots, safe switching, diffs and bu
 		assert.ok((await track("dialogue-list", ""))?.results.some((record) => record.key === "native-1:1:6"));
 
 		// Multiple conversations edited the same file; only the changes beyond HEAD belong in the sidebar.
-		const shared = "tracked/shared.txt";
+		const shared = "shared.txt";
 		for (const turn of [8, 9, 10, 11]) {
 			await signal(turn, "before", "shared.txt");
-			put(shared, Array.from({ length: turn - 7 }, (_, index) => `line ${index + 1}\n`).join(""));
+			put("tracked/" + shared, Array.from({ length: turn - 7 }, (_, index) => `line ${index + 1}\n`).join(""));
 			await signal(turn, "after");
 			await signal(turn, "end");
 			if (turn === 9) {
-				run(["add", shared]);
+				run(["add", "tracked/" + shared]);
 				run(["commit", "-m", "Commit the first two conversations' changes"]);
 			}
 			if (turn >= 10) {
@@ -312,6 +314,25 @@ it("project Git uses a real worktree for snapshots, safe switching, diffs and bu
 			}
 		}
 		assert.match((await track("dialogue-diff", "native-8:1:8"))?.output ?? "", /\+line 1/);
+		// Count the current file once, while preserving both immutable per-turn patches.
+		for (const [turn, lines] of [[600, 100], [620, 40]] as const) {
+			await signal(turn, "before", "net.txt", 600);
+			put("tracked/net.txt", "line\n".repeat(lines));
+			await signal(turn, "after", "", 600);
+			await signal(turn, "end", "", 600);
+		}
+		const net = await execute(host, folder, { op: "dialogue-list", path: "", text: "uncommitted", version: "" }, false, context) as {
+			conversations: { identity: string; additions: number; deletions: number }[];
+		};
+		const group = net.conversations.find((row) => row.identity === "native-600:1");
+		assert.deepEqual([group?.additions, group?.deletions], [40, 0]);
+		assert.equal((await track("dialogue-result", "native-600:1:620"))?.deletions, 60);
+		await signal(640, "before", "net.txt", 600);
+		rmSync(join(folder, "net.txt"));
+		await signal(640, "after", "", 600);
+		await signal(640, "end", "", 600);
+		assert.ok(!(await track("dialogue-list", "", "uncommitted"))?.results.some((row) => row.key.startsWith("native-600:")));
+
 		// Main and child conversations of the same session have separate owners, even while tools overlap.
 		await signal(12, "before", "main.txt", 12);
 		await signal(13, "before", "child.txt", 12, 13, 2);
@@ -354,8 +375,8 @@ it("project Git uses a real worktree for snapshots, safe switching, diffs and bu
 		assert.deepEqual((await track("dialogue-result", "native-100:2:115"))?.files.map((item) => item.name).sort(),
 			["child-one.txt"]);
 		assert.deepEqual((await track("dialogue-result", "native-100:3:126"))?.files.map((item) => item.name), ["child-two.txt"]);
-		assert.match((await track("dialogue-diff", "native-100:1:100", "tracked/grandchild.txt"))?.output ?? "", /\+nested child/);
-		assert.match((await execute(host, folder, { op: "dialogue-patch", path: "native-100:1:100", text: "tracked/child-two.txt", version: "" }, false, context) as { output: string }).output, /\+second child/);
+		assert.match((await track("dialogue-diff", "native-100:1:100", "grandchild.txt"))?.output ?? "", /\+nested child/);
+		assert.match((await execute(host, folder, { op: "dialogue-patch", path: "native-100:1:100", text: "child-two.txt", version: "" }, false, context) as { output: string }).output, /\+second child/);
 		assert.deepEqual((await track("dialogue-list", "native-100:1"))?.results[0]?.files.map((item) => item.name).sort(),
 			["child-one.txt", "child-two.txt", "grandchild.txt"]);
 		const ownUncommitted = await track("dialogue-list", "", "uncommitted");
@@ -416,7 +437,7 @@ it("project Git uses a real worktree for snapshots, safe switching, diffs and bu
 		assert.equal(canonicalParent?.additions, 1);
 		assert.equal(canonicalParent?.readOnly, true);
 		assert.equal(canonicalParent?.aggregate, undefined);
-		assert.match((await track("dialogue-diff", "native-100:1:300", "tracked/sequential.txt"))?.output ?? "", /\+parent version[\s\S]*\+child version/);
+		assert.match((await track("dialogue-diff", "native-100:1:300", "sequential.txt"))?.output ?? "", /\+parent version[\s\S]*\+child version/);
 		await signal(400, "before", "gap.txt", 100, 401);
 		put("tracked/gap.txt", "parent version\n");
 		await signal(400, "after", "", 100, 401);
@@ -447,10 +468,12 @@ it("project Git uses a real worktree for snapshots, safe switching, diffs and bu
 		assert.equal((await track("dialogue-result", "native-100:2:515"))?.additions, 2);
 
 		// A large turn's manifest stays small and the patch command reads only the requested file.
-		await signal(14, "before");
+		await signal(14, "before", "large-a.txt");
+		await signal(14, "before", "large-b.txt", 14, 140);
 		put("tracked/large-a.txt", "large line\n".repeat(70_000));
 		put("tracked/large-b.txt", "other line\n".repeat(70_000));
 		await signal(14, "after");
+		await signal(14, "after", "", 14, 140);
 		await signal(14, "end");
 		const info = await execute(host, folder, { op: "dialogue-info", path: "native-14:1:14", text: "", version: "" }, false, context) as {
 			kind: string; files: DialogueFile[]; output?: string;
@@ -459,19 +482,20 @@ it("project Git uses a real worktree for snapshots, safe switching, diffs and bu
 		assert.deepEqual(info.files.map((file) => file.name), ["large-a.txt", "large-b.txt"]);
 		assert.equal(info.output, undefined);
 		const patch = await execute(host, folder, {
-			op: "dialogue-patch", path: "native-14:1:14", text: "tracked/large-a.txt", version: "",
+			op: "dialogue-patch", path: "native-14:1:14", text: "large-a.txt", version: "",
 		}, false, context) as { output?: string };
 		assert.match(patch.output ?? "", /\+large line/);
 		assert.doesNotMatch(patch.output ?? "", /large-b\.txt|\+other line/);
 		// A later worktree edit must survive a whole-file revert of an earlier tool's changes.
 		put("tracked/generated.txt", "ambiguous\nexclusive\nmanual edit\n");
-		await assert.rejects(() => track("dialogue-revert-file", "native-5:1:5", "tracked/generated.txt"), /当前文件内容已变化/);
+		await assert.rejects(() => track("dialogue-revert-file", "native-5:1:5", "generated.txt"), /当前文件内容已变化/);
 		assert.match(readFileSync(join(folder, "generated.txt"), "utf8"), /manual edit/);
 
 		await signal(15, "before", "failed.txt");
 		put("tracked/failed.txt", "unconfirmed change\n");
-		failSnapshot = true;
+		failRead = true;
 		await signal(15, "after");
+		failRead = false;
 		await signal(15, "end");
 		const failed = await track("dialogue-result", "native-15:1:15");
 		assert.equal(failed?.status, "uncertain");
@@ -486,20 +510,9 @@ it("project Git uses a real worktree for snapshots, safe switching, diffs and bu
 		assert.equal((await track("dialogue-result", "native-16:1:16"))?.status, "tracking");
 		const index = readFileSync(join(root, ".git", "index"));
 		run(["gc", "--prune=now"]);
-		// A legacy entry can outlive its actual Git objects. It must not hide the other history.
-		const metadata = join(root, ".git", "forge-ui-dialogues.json");
-		const state = JSON.parse(readFileSync(metadata, "utf8")) as { records: Record<string, { base: string; key: string }> };
-		state.records["legacy:1:1"] = { ...state.records["native-11:1:11"]!, key: "legacy:1:1", base: "0".repeat(40) };
-		writeFileSync(metadata, JSON.stringify(state));
-		// A new connection starts with no in-memory metadata or patch cache.
 		const reopened = { ...host, id: "reopened" } as ExecutionEnv;
-		const interrupted = await execute(reopened, folder, {
-			op: "dialogue-result", path: "native-16:1:16", text: "", version: "",
-		}, false, context) as { status?: string; files: DialogueFile[] };
-		assert.equal(interrupted.status, "interrupted");
-		assert.deepEqual(interrupted.files.map(({ name }) => name), ["checkpoint.txt"]);
 		const lateClose: ToolEvent = {
-			kind: "end", conversation: 1, first: 16, last: 26,
+			kind: "end", worker: "replacement", conversation: 1, first: 16, last: 26,
 			at: { machine: "test", folder } as ToolEvent["at"],
 		};
 		await execute(reopened, folder, { op: "", path: "native-16:1:16", text: "", version: "" }, true, context,
@@ -533,6 +546,7 @@ it("project Git uses a real worktree for snapshots, safe switching, diffs and bu
 		}, false, context), { kind: "missing" });
 		assert.deepEqual(readFileSync(join(root, ".git", "index")), index);
 	} finally {
+		rmSync(dataDir, { recursive: true, force: true });
 		rmSync(root, { recursive: true, force: true });
 	}
 });
@@ -557,4 +571,14 @@ it("diff output is parsed into numbered files and hunks for the formatted viewer
 		["add", undefined, 3, "added"], ["context", 3, 4, "last"], ["note", undefined, undefined, "\\ No newline at end of file"],
 	]);
 	assert.equal(files[0]!.hunks[0]!.section, "section");
+});
+
+it("selects literal shell operands, never inferred script outputs", () => {
+	assert.deepEqual(shellTargets("sed -i 's/one/two/g' 'a b.ts'"), ["a b.ts"]);
+	assert.deepEqual(shellTargets("mv a b"), ["a", "b"]);
+	assert.deepEqual(shellTargets("cp a b"), ["b"]);
+	assert.deepEqual(shellTargets("echo hi >> file"), ["file"]);
+	assert.deepEqual(shellTargets("Set-Content -Path foo.txt -Value bar"), ["foo.txt"]);
+	for (const command of ["npm install", "node generate.js", "bash script.sh", "python run.py > result", "rm *.ts", "echo hi > $name", "rm a; rm b", "touch package-lock.json"])
+		assert.deepEqual(shellTargets(command), []);
 });

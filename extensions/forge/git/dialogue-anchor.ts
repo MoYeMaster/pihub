@@ -93,17 +93,44 @@ export function dialogueTargets(transcript: HTMLElement): ChangeTargets {
 	return { entries: [...found].map(([id, { element }]) => ({ id, element })), rows };
 }
 
-/** Keep valid records whose row is not mounted: the caller can show them in the same transcript's footer. */
-export function dialoguePlacements<T extends { key: string; last?: number }>(identity: string, records: readonly T[],
-	transcript: HTMLElement, targets: ChangeTargets, ids: ReadonlyMap<string, number>) {
+/** Only mount on an answer or an explicit interruption, never a prompt, generic row or transcript footer. */
+export function dialoguePlacements<T extends { key: string; last?: number; status?: string }>(identity: string, records: readonly T[],
+	transcript: HTMLElement, targets: ChangeTargets, ids: ReadonlyMap<string, number>, live?: { first?: number; timestamp?: number }) {
+	const current = (element: HTMLElement) => transcript.contains(element) && element.closest("[data-transcript]") === transcript;
+	const rows = targets.rows.filter((row) => current(row.element));
+	const answers = targets.entries.filter(({ element }) => current(element) && element.dataset.transcriptAnswer === "final");
 	return records.flatMap((summary) => {
 		if (!summary.key.startsWith(identity + ":")) return [];
 		const first = Number(summary.key.slice(identity.length + 1));
-		const last = summary.last ?? first;
-		if (!Number.isSafeInteger(first) || first < 1 || !Number.isSafeInteger(last) || last < first) return [];
-		const current = (element: HTMLElement) => transcript.contains(element) && element.closest("[data-transcript]") === transcript;
-		const element = targets.entries.find((target) => target.id === last && current(target.element))?.element
-			?? dialogueAnchor(targets.rows.filter((row) => current(row.element)), ids, first, last)?.element;
+		const last = summary.last;
+		if (!Number.isSafeInteger(first) || first < 1 || (last !== undefined && (!Number.isSafeInteger(last) || last < first))) return [];
+		let element: HTMLElement | undefined;
+		if (last !== undefined) {
+			// After-answer tasks can make the last entry later than the final answer.
+			element = answers.findLast((answer) => answer.id > first && answer.id <= last)?.element;
+			if (!element && summary.status === "interrupted") {
+				element = dialogueAnchor(rows.filter((row) => !row.anchor?.startsWith("entry:")), ids, first, last)?.element;
+			}
+		} else if (first === live?.first) {
+			const streaming = rows.find((row) => row.anchor === `a:${live.timestamp}`);
+			const answer = streaming?.element.querySelector<HTMLElement>("[data-transcript-answer]");
+			if (answer && current(answer)) element = answer;
+		} else {
+			// Reload can lose the worker's end hook. Require the prompt and its answer in the same
+			// mounted turn. Stop at another input, a history gap, a stop or a failure.
+			const start = rows.findIndex((row) => row.anchor === `entry:${first}`);
+			for (let i = start + 1; start >= 0 && i < rows.length; i++) {
+				const row = rows[i]!;
+				if (/^(?:stop|fail|gap|edge|reset|handoff)(?::|$)/.test(row.key)) break;
+				if (!row.anchor?.startsWith("entry:")) continue;
+				const answer = row.element.querySelector<HTMLElement>("[data-transcript-answer]");
+				if (!answer || !current(answer)) break;
+				if (answer.dataset.transcriptAnswer === "final") {
+					element = answer;
+					break;
+				}
+			}
+		}
 		return [{ summary, element }];
 	});
 }

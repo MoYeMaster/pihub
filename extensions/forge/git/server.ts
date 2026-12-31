@@ -1,7 +1,7 @@
 import { allow, callerKeyOf, constant, defineFacet, deny, invalid, Locate, NOT_ASKED, pathBelow, type Ctx, type PiRoamPrincipal, type SessionId, type WorkspaceId } from "@earendil-works/pi-roam/v1";
 import { Project } from "@earendil-works/pi-roam/v1/coding";
 import type { MachineId } from "@earendil-works/pi-roam/v1/environments";
-import { callerOfPrincipal, givesTo, thingServer, Things } from "@earendil-works/pi-roam/v1/server";
+import { callerOfPrincipal, givesTo, ServerRuntime, thingServer, Things } from "@earendil-works/pi-roam/v1/server";
 import { reachMachine, MachineConnections } from "@earendil-works/pi-roam/v1/server/environments";
 import { placeAccess, placeReachNow } from "@earendil-works/pi-roam/v1/server/files";
 import { nearestDefaults } from "@earendil-works/pi-roam/v1/server/sessions";
@@ -17,9 +17,10 @@ export default defineFacet((host) => {
 	thingServer(host, Kind, {
 		implement: ({ workspace, self, caller }) => {
 			const keep = self.registry(MachineConnections);
+			const { dataDir } = self.registry(ServerRuntime).value;
 			return {
-				query: (input, ctx) => run(workspace, caller, keep.value, input, false, ctx),
-				apply: (input, ctx) => run(workspace, caller, keep.value, input, true, ctx),
+				query: (input, ctx) => run(workspace, caller, keep.value, dataDir, input, false, ctx),
+				apply: (input, ctx) => run(workspace, caller, keep.value, dataDir, input, true, ctx),
 			};
 		},
 	});
@@ -29,18 +30,20 @@ export default defineFacet((host) => {
 	});
 	host.serve(DialogueTracking, (_params, principal, _access, self) => {
 		const keep = self.registry(MachineConnections);
+		const { dataDir } = self.registry(ServerRuntime).value;
 		return {
-			record: async (event, ctx) => principal.kind === "worker" ? track(principal.session, callerOfPrincipal(principal), keep.value, event, ctx) : false,
+			record: async (event, ctx) => principal.kind === "worker" ? track(principal.session, callerOfPrincipal(principal), keep.value, dataDir, event, ctx) : false,
 		};
 	}, { admit: (_params, principal) => constant(principal.kind === "worker" ? allow({}) : deny("仅限会话 Worker")) });
 	host.serve(ProjectGit, (at, principal, _access, self) => {
 		const keep = self.registry(MachineConnections);
+		const { dataDir } = self.registry(ServerRuntime).value;
 		const caller = callerOfPrincipal(principal);
 		const updates = self.get(DialogueUpdates, { workspace: at.workspace });
 		return {
 			changed: updates.changed,
-			query: (input, ctx) => run(at.workspace, caller, keep.value, input, false, ctx, at),
-			apply: (input, ctx) => run(at.workspace, caller, keep.value, input, true, ctx, at),
+			query: (input, ctx) => run(at.workspace, caller, keep.value, dataDir, input, false, ctx, at),
+			apply: (input, ctx) => run(at.workspace, caller, keep.value, dataDir, input, true, ctx, at),
 		};
 	}, {
 		admit: (at, principal, self) => {
@@ -53,7 +56,7 @@ export default defineFacet((host) => {
 	});
 });
 
-async function track(session: SessionId, caller: Caller, connections: Parameters<typeof reachMachine>[1], event: ToolEvent, ctx: Ctx<PiRoamPrincipal>) {
+async function track(session: SessionId, caller: Caller, connections: Parameters<typeof reachMachine>[1], dataDir: string, event: ToolEvent, ctx: Ctx<PiRoamPrincipal>) {
 	const workspace = await trackingWorkspace(session, ctx);
 	if (!workspace) return false;
 	// Workers are present in their session, not the parent project. Read its inherited defaults here.
@@ -66,12 +69,15 @@ async function track(session: SessionId, caller: Caller, connections: Parameters
 	if (!host) return false;
 	const root = await host.env.canonicalPath(folder, ctx);
 	if (!root.ok) return false;
-	let file = "";
+	const files: string[] = [];
 	if (event.kind === "before") {
 		if (event.file) {
-			const real = await host.env.canonicalPath(event.file, ctx);
-			file = pathBelow(root.value, real.ok ? real.value : event.file)?.join("/") ?? "";
-			if (!file) return false;
+			for (const name of [event.file, ...(event.others ?? [])]) {
+				const real = await host.env.canonicalPath(name, ctx);
+				const file = pathBelow(root.value, real.ok ? real.value : name)?.join("/");
+				if (file) files.push(file);
+			}
+			if (!files.length) return false;
 		} else {
 			const cwd = await host.env.canonicalPath(event.at.folder, ctx);
 			if (!cwd.ok || !pathBelow(root.value, cwd.value)) return false;
@@ -80,7 +86,7 @@ async function track(session: SessionId, caller: Caller, connections: Parameters
 	const key = `${session}:${event.conversation}:${event.first}`;
 	const input = { op: "", path: key, text: "", version: "" };
 	// The tracking dispatch returns before handling any of the ordinary Git operations.
-	const result = await execute(host.env, root.value, input, true, ctx, { tracking: { event, file } }) as { tracked: boolean; changed?: boolean };
+	const result = await execute(host.env, root.value, input, true, ctx, { dataDir, machine, tracking: { event, file: files[0] ?? "", others: files.slice(1) } }) as { tracked: boolean; changed?: boolean };
 	if (result.changed) await (await ctx.get(DialogueUpdates, { workspace })).publish(true, ctx);
 	return result.tracked;
 }
@@ -94,7 +100,7 @@ async function trackingWorkspace(session: SessionId, ctx: Ctx<PiRoamPrincipal>) 
 	} finally { await watch.stop(); }
 }
 
-async function run(workspace: WorkspaceId, caller: Caller, connections: Parameters<typeof reachMachine>[1],
+async function run(workspace: WorkspaceId, caller: Caller, connections: Parameters<typeof reachMachine>[1], dataDir: string,
 	input: Input, write: boolean, ctx: Ctx<PiRoamPrincipal>, at?: At) {
 	try {
 		if (caller.kind !== "person") throw Error("仅限用户操作");
@@ -139,7 +145,7 @@ async function run(workspace: WorkspaceId, caller: Caller, connections: Paramete
 				}
 				return visible;
 			};
-			return JSON.stringify({ ...await execute(host.env, root.value, input, write, ctx, { canSeeDialogue }), writable });
+			return JSON.stringify({ ...await execute(host.env, root.value, input, write, ctx, { dataDir, machine, canSeeDialogue }), writable });
 		} finally {
 			if (write) busy.delete(key);
 		}

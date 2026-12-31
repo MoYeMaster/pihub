@@ -335,11 +335,6 @@ function snippet(value: string) {
 }
 const count = new Intl.NumberFormat();
 const position = (value: number) => value.toLocaleString();
-const attributionMessage: Record<AttributionStatus, string> = {
-	tracking: "正在追踪此轮的更改。",
-	interrupted: "追踪已中断，仅显示已确认的更改。",
-	uncertain: "部分更改无法归因，仅显示已确认的更改。",
-};
 const titleForFile = (file: string) => `${file.split("/").at(-1) ?? file} · 对话更改`;
 
 function ChangesCard({ summary, writable, openTab, onRevertAll, onRevertFile, pending }: {
@@ -361,7 +356,7 @@ function ChangesCard({ summary, writable, openTab, onRevertAll, onRevertFile, pe
 				<svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden="true">
 					<path d="m6 3.5 4.5 4.5L6 12.5" />
 				</svg>
-				<span>{summary.status ? attributionMessage[summary.status] : `${summary.aggregate ? "任务汇总 · " : ""}${files.length} 个文件已更改`}</span>
+				<span>{files.length} 个文件已更改</span>
 				<span className={css.changeAdded}>+{count.format(summary.additions)}</span>
 				<span className={css.changeRemoved}>-{count.format(summary.deletions)}</span>
 			</button>
@@ -433,7 +428,7 @@ function TrackedChanges({ transcript, session, workspace, open, conversation }: 
 	workspace: ProjectScope["workspace"]; conversation: ConversationKey;
 	open: (target: { record: string; file?: string; title?: string }) => void }) {
 	const feedback = useFeedback();
-	const { defaults, location } = useLocation(workspace);
+	const { location } = useLocation(workspace);
 	const git = useGit(workspace, location);
 	const [trackingRevision, refreshTracking] = useState(0);
 	useEvents(git.changed, () => refreshTracking((value) => value + 1));
@@ -442,7 +437,8 @@ function TrackedChanges({ transcript, session, workspace, open, conversation }: 
 	const hold = useHeld(AgentConversation, { session, conversation }, ["view"] as const);
 	const view = hold.kind === "ready" ? hold.held.data.view as ConversationView | null : undefined;
 	const entries = view?.entries;
-	const run = (view?.docs["pi.live"] as LiveState | undefined)?.run;
+	const live = view?.docs["pi.live"] as LiveState | undefined;
+	const run = live?.run;
 	const running = run !== undefined;
 	const anchorEntries = useMemo(() => dialogueAnchorEntries(entries ?? []), [entries]);
 	const targets = useChangeTargets(transcript);
@@ -456,23 +452,8 @@ function TrackedChanges({ transcript, session, workspace, open, conversation }: 
 	}, [reload]);
 	const shown = state.kind === "ready" ? state : state.kind === "loading" ? previous : undefined;
 	const changes = shown?.results.filter((record) => record.files.length > 0) ?? [];
-	// A streaming answer uses its timestamp until the final entry is committed.
-	const placements = dialoguePlacements(identity, changes.map((summary) =>
-		summary.status === "tracking" && summary.last === undefined && summary.key === `${identity}:${run?.first}`
-			? { ...summary, last: entries?.at(-1)?.id } : summary
-	), transcript, targets, anchorEntries);
-	for (const placement of placements) {
-		const { summary } = placement;
-		if (summary.status !== "tracking") continue;
-		if (summary.key !== `${identity}:${run?.first}`) {
-			if (summary.last === undefined) placement.element = undefined;
-			continue;
-		}
-		const streaming = targets.rows.findLast((row) => row.anchor?.startsWith("a:") && transcript.contains(row.element));
-		const answer = streaming?.element.querySelector<HTMLElement>("[data-transcript-answer]");
-		if (answer) placement.element = answer;
-		else if (placement.element?.dataset.scrollAnchor === `entry:${run?.first}`) placement.element = undefined;
-	}
+	const placements = dialoguePlacements(identity, changes, transcript, targets, anchorEntries,
+		{ first: run?.first, timestamp: live?.generation?.message?.timestamp });
 	async function revertFromChat(op: string, summary: DialogueSummary, text: string, question: string) {
 		if (state.kind !== "ready" || !state.writable || summary.aggregate || summary.readOnly || summary.status || git.pending || reverting || !(await feedback.confirm(question))) return;
 		setReverting(summary.key);
@@ -489,22 +470,10 @@ function TrackedChanges({ transcript, session, workspace, open, conversation }: 
 			"撤回这段对话修改的全部文件？文件会恢复为对话开始前的版本，如果文件之后有修改，撤回会停止。")}
 		onRevertFile={(path) => void revertFromChat("dialogue-revert-file", summary, path,
 			`撤回对话对 ${path} 的修改？当前文件会恢复为对话开始前的版本，如果文件之后有修改，撤回会停止。`)} />;
-	const anchored = placements.filter(({ element }) => !!element);
-	const unanchored = placements.filter(({ element, summary }) => !element && summary.status !== "tracking");
-	// Never portal a record into an unrelated message to make it visible; historical rows may not be mounted.
-	// The footer belongs to this transcript only and remains usable until the matching rows arrive.
-	const unavailable = defaults.kind === "failed" ? defaults.error : git.held.kind === "failed" ? git.held.error
-		: !location && defaults.kind === "ready" ? "当前项目没有可用的 Git 目录。"
-			: git.held.kind === "unavailable" && !!location ? "无法访问项目 Git。" : undefined;
-	const showFooter = unavailable || state.kind === "failed" || unanchored.length > 0;
-	return <>{anchored.map(({ summary, element }) => createPortal(card(summary), element!, `dialogue-files:${summary.key}`))}
-		{showFooter && createPortal(<div className={css.dialogueFooter} data-forge-dialogue-state={unavailable ? "failed" : state.kind}>
-			{unavailable ? <ErrorLine text={unavailable} /> : state.kind === "failed" ? <DialogueStatus state={state} reload={reload} /> : null}
-			{unanchored.length > 0 && <details><summary>{unanchored.length} 轮更改暂未定位到可见消息</summary>
-				{unanchored.map(({ summary }) => <section key={summary.key}><p>{summary.title || `对话更改 · ${summary.key.slice(identity.length + 1)}`}</p>{card(summary)}</section>)}
-			</details>}
-		</div>, transcript, `dialogue-footer:${identity}`)}
-	</>;
+	// Historical rows may be unmounted. Wait for their own row instead of drawing above the composer.
+	return placements.map(({ summary, element }) => element
+		? createPortal(card(summary), element, `dialogue-files:${summary.key}`)
+		: null);
 }
 
 export function ConversationDiff({ workspace, record, file }: { workspace: ProjectScope["workspace"]; record: string; file?: string }) {
@@ -517,7 +486,6 @@ export function ConversationDiff({ workspace, record, file }: { workspace: Proje
 	const { state, reload: reloadInfo } = useDialogueQuery<DialogueManifest>(git.read, "dialogue-info", record, "", version);
 	const reverts = state.kind === "ready" ? state.reverts : {};
 	const busy = working || !!git.pending;
-	const status = state.kind === "ready" ? state.status : undefined;
 	const canRevert = state.kind === "ready" && state.writable && !state.aggregate && !state.readOnly && !state.status;
 	async function revert(op: string, text: string, question: string) {
 		if (!canRevert || busy || !(await feedback.confirm(question))) return;
@@ -546,8 +514,7 @@ export function ConversationDiff({ workspace, record, file }: { workspace: Proje
 			<button type="button" className="forge-ui-icon" aria-label="刷新对话差异" title="刷新对话差异"
 				disabled={!git.ready || busy} onClick={() => reload((n) => n + 1)}><RefreshIcon /></button></header>
 		<ErrorLine text={git.error} />
-		{status && <p className={css.panelNote}>{attributionMessage[status]}</p>}
-		{state.kind === "ready" && (state.aggregate || state.readOnly) && <p className={css.panelNote}>含子代理的任务汇总仅供查看，请在各独立对话中查看实际更改。</p>}
+		{state.kind === "ready" && (state.aggregate || state.readOnly) && <p className={css.panelNote}>此记录仅供查看。</p>}
 		{!location ? <p>当前项目没有可用的 Git 目录。</p>
 			: git.held.kind === "failed" ? <ErrorLine text={git.held.error} />
 			: !git.ready ? <p>{git.held.kind === "unavailable" ? "无法访问项目 Git。" : "正在连接项目 Git…"}</p>
@@ -596,7 +563,10 @@ type PanelConversation = {
 	readonly additions: number;
 	readonly deletions: number;
 };
-function dialogueGroups(summaries: readonly DialogueSummary[]): PanelConversation[] {
+type NetTotal = Pick<PanelConversation, "identity" | "additions" | "deletions">;
+
+function dialogueGroups(summaries: readonly DialogueSummary[], totals: readonly NetTotal[]): PanelConversation[] {
+	const net = new Map(totals.map((row) => [row.identity, row]));
 	const rows = summaries.flatMap((summary) => {
 		if (summary.reverts?.all) return [];
 		const files = summary.files;
@@ -619,8 +589,8 @@ function dialogueGroups(summaries: readonly DialogueSummary[]): PanelConversatio
 	return [...groups.values()].map(({ identity, session, conversation, rows: turns }) => {
 		return {
 			identity, session, conversation,
-			additions: turns.reduce((sum, row) => sum + row.additions, 0),
-			deletions: turns.reduce((sum, row) => sum + row.deletions, 0),
+			additions: net.get(identity)?.additions ?? 0,
+			deletions: net.get(identity)?.deletions ?? 0,
 			turns: turns.map(({ summary, files, additions, deletions, meta }, index) => ({
 				key: summary.key, ...(summary.status ? { status: summary.status } : {}), ...(summary.aggregate || summary.readOnly ? { readOnly: true } : {}), ...(summary.title ? { title: summary.title } : {}),
 				turn: Number(meta.turn) as EntryRecord["id"], ordinal: index + 1,
@@ -643,17 +613,17 @@ function ChangesBrowser({ workspace, location, openConversationDiff }: SidebarPr
 	const token = repo?.token;
 	const [trackingRevision, refreshTracking] = useState(0);
 	useEvents(git.changed, () => refreshTracking((value) => value + 1));
-	const [data, setData] = useState<{ summaries: readonly DialogueSummary[]; writable: boolean; unattributed?: number }>();
+	const [data, setData] = useState<{ summaries: readonly DialogueSummary[]; writable: boolean; totals: readonly NetTotal[] }>();
 	const [manual, reload] = useState(0);
 	useEffect(() => {
 		if (!git.ready) return;
 		let live = true;
 		void git.talk("dialogue-list", "", "uncommitted").then((next) => {
-			if (live && next) setData({ summaries: next.results, writable: next.writable, unattributed: next.unattributed });
+			if (live && next) setData({ summaries: next.results, writable: next.writable, totals: next.conversations });
 		});
 		return () => { live = false; };
 	}, [git.ready, git.talk, git.revision, token, manual, trackingRevision]);
-	const groups = useMemo(() => dialogueGroups(data?.summaries ?? []), [data]);
+	const groups = useMemo(() => dialogueGroups(data?.summaries ?? [], data?.totals ?? []), [data]);
 	const writable = !!data?.writable;
 	const error = git.error ?? (git.held.kind === "failed" ? git.held.error : undefined);
 	return <div className={css.changesBrowser} data-forge-changes-browser="">
@@ -663,7 +633,6 @@ function ChangesBrowser({ workspace, location, openConversationDiff }: SidebarPr
 				disabled={!git.ready || !!git.pending} onClick={() => reload((value) => value + 1)}><RefreshIcon /></button></IconTip>
 		</div>
 		<ErrorLine text={error} />
-		{!!data?.unattributed && <p className={css.panelNote}>{data.unattributed} 个文件的部分或全部更改无法归因到对话。</p>}
 		{git.held.kind === "failed" ? null
 			: !git.ready ? <p className={css.panelNote}>{git.held.kind === "unavailable" ? "需要项目访问和机器使用权限。" : "正在连接项目机器…"}</p>
 			: !data ? (!error && <p className={css.panelNote}>正在读取未提交更改…</p>)
@@ -797,8 +766,7 @@ function DialogueGroup({ record, session, conversation, title, talk, read, writa
 				aria-label="在新标签页打开对话更改" disabled={!openConversationDiff}
 				onClick={() => openConversationDiff?.({ record: record.key, title: label + " · 对话更改" })}><OpenInTabIcon /></button></IconTip>
 		</div>
-		{record.status && <p className={css.panelNote}>{attributionMessage[record.status]}</p>}
-		{record.readOnly && <p className={css.panelNote}>含子代理的对话，只读更改记录。</p>}
+		{record.readOnly && <p className={css.panelNote}>只读更改记录。</p>}
 		{open && <div className={css.groupFiles} role="list">
 			{record.files.map((file) => <DialogueFileRow key={file.path} record={record.key} file={file}
 				read={read} writable={canRevert} pending={locked} version={version}
@@ -877,7 +845,7 @@ function DialogueStatus({ state, reload }: {
 }) {
 	if (state.kind === "loading") return <p className={css.panelNote} role="status">正在读取差异…</p>;
 	return <div className={css.panelNote}>
-		<p>{state.kind === "missing" ? "找不到此对话的更改记录或快照。" : state.error}</p>
+		<p>{state.kind === "missing" ? "找不到此对话的更改记录。" : state.error}</p>
 		<button type="button" onClick={reload}>重试</button>
 	</div>;
 }
