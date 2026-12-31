@@ -3,7 +3,7 @@ import { BACKGROUND_CONTEXT, type Context, withAbortSignal } from "@earendil-wor
 import type { ExecutionEnv } from "@earendil-works/pi-roam/v1/server";
 import type { Input } from "./contract.ts";
 import { PatchCache } from "./patch-cache.ts";
-import { rawDeltas, sameBlob, ToolChanges, type Delta, type TrackedEvent } from "./tracking.ts";
+import { mergeRunDeltas, rawDeltas, sameBlob, ToolChanges, type Delta, type TrackedEvent } from "./tracking.ts";
 
 class OutputTooLarge extends Error {}
 const diffFlags = ["--no-ext-diff", "--no-textconv"];
@@ -24,6 +24,14 @@ export type DialogueRecord = {
 	last?: number;
 	active?: true;
 	worker?: string;
+	/** Native delegation markers and the exact originating run of an agent-carried input. */
+	delegation?: true;
+	subagent?: true;
+	parent?: string;
+	/** The child received another input during this run; its direct ownership is still valid. */
+	mixedSource?: true;
+	/** Computed view only; never persisted or used in project-wide ownership counts. */
+	aggregate?: true;
 	status?: AttributionStatus;
 	final?: string;
 	files?: DialogueFile[];
@@ -135,7 +143,7 @@ export async function execute(
 			await run(["init"]);
 			return { ok: true };
 		}
-		if (!write && op === "dialogue-list") return { results: [], pending: [] };
+		if (!write && op === "dialogue-list") return { kind: "missing" as const, results: [], pending: [] };
 		if (!write && patchRead) return { kind: "missing" as const };
 		if (!write && (op === "status" || op === "project-status" || op === "snapshot")) return { root, empty: true };
 		throw Error("请先初始化仓库");
@@ -160,12 +168,16 @@ export async function execute(
 	const cacheKey = `${env.id}:${gitDir}`;
 	if (patchRead) {
 		if (options?.canSeeDialogue && !await options.canSeeDialogue(path)) return { kind: "missing" as const };
-		const record = await isolated(cacheKey, async () => (await loadDialogues()).state.records[path]);
+		const record = await isolated(cacheKey, async () => {
+			const { state } = await loadDialogues();
+			const own = state.records[path];
+			return own?.scope === prefix ? aggregateRecord(own, state) : undefined;
+		});
 		if (!record || record.scope !== prefix) return { kind: "missing" as const };
 		const status = attributionStatus(record);
-		if (!record.final && (op !== "dialogue-info" || !status)) return { kind: "missing" as const };
+		if (!record.final && (op !== "dialogue-info" || (!status && !record.delegation && !record.parent && !record.aggregate))) return { kind: "missing" as const };
 		const files = record.files ?? [];
-		if (op === "dialogue-info") return { kind: "ready" as const, files, status, reverts: record.reverts ?? {} };
+		if (op === "dialogue-info") return { kind: "ready" as const, files, status, reverts: record.reverts ?? {}, ...(record.aggregate ? { aggregate: true, readOnly: true } : {}) };
 		if (!record.final || !files.some((file) => file.path === text)) return { kind: "missing" as const };
 		const { base, final } = record;
 		let cache = patches.get(env);
@@ -215,12 +227,22 @@ export async function execute(
 			}
 			if (event.kind === "before") {
 				if (!tracker) trackingByRepo.set(cacheKey, tracker = new ToolChanges());
-				const baseline = await snapshotTree(repoPath).catch(() => undefined);
-				tracker.begin(path, event.task, prefix, repoPath, baseline);
+				if (event.delegation) tracker.register(path, prefix);
+				else {
+					const baseline = await snapshotTree(repoPath).catch(() => undefined);
+					tracker.begin(path, event.task, prefix, repoPath, baseline);
+				}
+				const parent = previous?.parent ?? (event.source && parentRun(state, path, event.source));
 				if (!previous) await saveRecord(file, state, {
 					key: path, scope: prefix, base: "", created: Date.now(), title: event.title,
 					active: true, ...(event.worker ? { worker: event.worker } : {}),
+					...(parent ? { parent } : {}), ...(event.delegation ? { delegation: true } : {}),
+					...(event.source?.mixed ? { mixedSource: true } : {}), ...(event.subagent ? { subagent: true } : {}),
 				});
+				else if ((event.delegation && !previous.delegation) || (event.source?.mixed && !previous.mixedSource) || (event.subagent && !previous.subagent))
+					await saveRecord(file, state, { ...previous,
+						...(event.delegation ? { delegation: true } : {}), ...(event.source?.mixed ? { mixedSource: true } : {}),
+						...(event.subagent ? { subagent: true } : {}) });
 				return { tracked: true };
 			}
 			if (!tracker) return { tracked: false };
@@ -250,7 +272,7 @@ export async function execute(
 				...(status === undefined ? {} : { status }),
 				...(event.kind === "end" ? { last: event.last } : { active: true }),
 			};
-			if (event.kind === "end" && !status && !progress.deltas.length) {
+			if (event.kind === "end" && !status && !progress.deltas.length && !record.delegation && !record.parent) {
 				delete state.records[path];
 				await saveDialogues(file, state);
 				await releaseSnapshots(previous);
@@ -268,9 +290,78 @@ export async function execute(
 				}
 			}
 			await saveRecord(file, state, record);
-			return { tracked: true, changed: event.kind === "end" };
+			return { tracked: true, changed: event.kind === "end" || !!record.parent };
 		});
 	}
+	function parentRun(state: DialogueState, childKey: string, source: { conversation: number; task: number }) {
+		const session = childKey.slice(0, childKey.indexOf(":"));
+		const childFirst = Number(childKey.slice(childKey.lastIndexOf(":") + 1));
+		if (!(source.task < childFirst)) return undefined;
+		const identity = `${session}:${source.conversation}:`;
+		// The source is the carrier's durable id, allocated inside the native delegation tool.
+		// An owner may already be idle or on its next turn; compare the id to the persisted run interval.
+		let match: DialogueRecord | undefined;
+		for (const item of Object.values(state.records)) {
+			if (!item.delegation || item.scope !== prefix || !item.key.startsWith(identity)) continue;
+			const first = Number(item.key.slice(identity.length));
+			if (!(first < source.task && (item.last === undefined ? item.active : source.task < item.last))) continue;
+			if (!match || first > Number(match.key.slice(identity.length))) match = item;
+		}
+		return match?.key;
+	}
+
+	function isAggregateRoot(record: DialogueRecord) {
+		return !record.parent && !record.subagent;
+	}
+	function childOf(child: DialogueRecord, parent: DialogueRecord) {
+		return child.scope === parent.scope && child.parent === parent.key
+			&& child.key.slice(0, child.key.indexOf(":")) === parent.key.slice(0, parent.key.indexOf(":"));
+	}
+	function aggregateReadOnly(record: DialogueRecord, state: DialogueState) {
+		return record.aggregate || isAggregateRoot(record) && Object.values(state.records).some((child) => childOf(child, record));
+	}
+
+	async function aggregateRecord(record: DialogueRecord, state: DialogueState): Promise<DialogueRecord> {
+		if (!isAggregateRoot(record)) return record;
+		const descendants = [record];
+		const seen = new Set([record.key]);
+		let mixed = false;
+		// The links use exact run keys and stay within this worktree scope. Keep canonical records untouched.
+		for (const parent of descendants) for (const child of Object.values(state.records)) {
+			if (childOf(child, parent) && !seen.has(child.key)) {
+				if (options?.canSeeDialogue && !await options.canSeeDialogue(child.key)) continue;
+				seen.add(child.key);
+				if (child.mixedSource) mixed = true;
+				else descendants.push(child);
+			}
+		}
+		if (descendants.length === 1 && !mixed) return record;
+		let missing = false;
+		const runs: Delta[][] = [];
+		for (const child of descendants) {
+			if (!child.final) continue;
+			try {
+				runs.push(rawDeltas(await run(["diff", ...diffFlags, "--raw", "--no-renames", "--no-abbrev", "-z",
+					child.base, child.final, "--", scope])));
+			} catch (error) {
+				if (!missingObject(error)) throw error;
+				missing = true;
+			}
+		}
+		const merged = mergeRunDeltas(runs);
+		const statuses = descendants.map(attributionStatus);
+		const status = statuses.includes("tracking") ? "tracking" : statuses.includes("interrupted") ? "interrupted"
+			: merged.incomplete || mixed || missing || statuses.includes("uncertain") ? "uncertain" : undefined;
+		const { active: _active, final: _final, files: _files, additions: _additions, deletions: _deletions, reverts: _reverts, status: _status, ...identity } = record;
+		const projection: DialogueRecord = { ...identity, base: "", aggregate: true, ...(status ? { status } : {}) };
+		if (merged.deltas.length) {
+			const before = await trackingTree(merged.deltas, "before");
+			const after = await trackingTree(merged.deltas, "after");
+			Object.assign(projection, { base: before, final: after, ...await dialogueChanges(before, after) });
+		}
+		return projection;
+	}
+
 	function attributionStatus(record: DialogueRecord): AttributionStatus | undefined {
 		if (!record.active) return record.status;
 		return trackingByRepo.get(cacheKey)?.has(record.key, record.scope)
@@ -461,7 +552,8 @@ export async function execute(
 			const summary = (r: DialogueRecord) => ({
 				key: r.key, ...(r.title ? { title: r.title } : {}), ...(r.last === undefined ? {} : { last: r.last }),
 				files: r.files ?? [], additions: r.additions ?? 0, deletions: r.deletions ?? 0,
-				reverts: r.reverts ?? {}, status: attributionStatus(r),
+				reverts: r.reverts ?? {}, status: attributionStatus(r), ...(r.aggregate ? { aggregate: true } : {}),
+				...(aggregateReadOnly(r, state) ? { readOnly: true } : {}),
 			});
 			async function canRestoreFile(record: DialogueRecord, item: DialogueFile) {
 				const current = await snapshotTree(item.path);
@@ -526,10 +618,12 @@ export async function execute(
 					const { records, unattributed } = await uncommittedRecords(await visibleRecords(""));
 					return { results: records.filter((record) => !key || record.key.startsWith(key + ":")).map(summary), pending: [], unattributed };
 				}
-				const records = await visibleRecords(key);
+				const raw = await visibleRecords(key);
+				// Only the exact per-conversation view summarizes descendants. Project-wide ownership remains unique.
+				const records = key && key.split(":").length === 2 ? await Promise.all(raw.map((record) => aggregateRecord(record, state))) : raw;
 				return {
-					results: records.filter((r) => r.final !== undefined || attributionStatus(r) !== undefined).map(summary),
-					pending: records.filter((r) => r.final === undefined && !attributionStatus(r)).map((r) => r.key),
+					results: records.filter((r) => r.final !== undefined || attributionStatus(r) !== undefined || !!key && !!(r.delegation || r.parent)).map(summary),
+					pending: records.filter((r) => r.final === undefined && !attributionStatus(r) && !r.delegation && !r.parent).map((r) => r.key),
 				};
 			}
 			if (op === "dialogue-conversations") {
@@ -573,8 +667,10 @@ export async function execute(
 				return { conversations };
 			}
 			if (op === "dialogue-result") {
-				const record = state.records[key];
-				return record?.scope === prefix && (record.final || attributionStatus(record)) && await canSeeDialogue(key) ? summary(record) : null;
+				const own = state.records[key];
+				if (own?.scope !== prefix || !await canSeeDialogue(key)) return null;
+				const record = await aggregateRecord(own, state);
+				return record.final || attributionStatus(record) || record.delegation || record.parent ? summary(record) : null;
 			}
 			if (!await canSeeDialogue(key)) throw Error("找不到这段对话的更改快照");
 			if (op === "dialogue-baseline") {
@@ -603,9 +699,14 @@ export async function execute(
 				}
 				return summary(record);
 			}
-			const record = state.records[key];
-			if (!record || record.scope !== prefix || !record.final) throw Error("找不到这段对话的更改快照");
+			const own = state.records[key];
+			if (!own || own.scope !== prefix) throw Error("找不到这段对话的更改快照");
+			if (dialogueRevert && aggregateReadOnly(own, state))
+				throw Error("汇总差异只读，请在实际产生更改的子对话中撤回");
+			const record = dialogueRevert ? own : await aggregateRecord(own, state);
+			if (!record.final) throw Error("找不到这段对话的更改快照");
 			if (dialogueRevert) {
+				if (trackingByRepo.get(cacheKey)?.idle === false) throw Error("项目仍有工具正在追踪，请等待其结束后撤回");
 				if (record.active || record.status) throw Error("追踪未完整完成，无法安全撤回");
 				const reverts = record.reverts ??= {};
 				if (!reverts.all) {

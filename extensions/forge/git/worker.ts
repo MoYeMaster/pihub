@@ -1,7 +1,7 @@
 // Observe native Roam tool and run boundaries, including nested code-mode calls and interrupted runs.
 import { randomUUID } from "node:crypto";
 import { type Context, contribute, defineFacet, reportError, withAbortSignal, withoutAbortSignal } from "@earendil-works/pi-roam/v1";
-import { conversationKey, type Location, saidParts } from "@earendil-works/pi-roam/v1/harness";
+import { conversationId, conversationKey, inputAuthor, type Location, saidParts } from "@earendil-works/pi-roam/v1/harness";
 import { chord, defineExtension, GenerationTask, hook, LiveDoc, ToolTask } from "@earendil-works/pi-roam/v1/worker";
 import { HarnessPlugins, SessionHarness } from "@earendil-works/pi-roam/v1/worker/harness";
 import { DialogueTracking, type ToolEvent } from "./contract.ts";
@@ -21,8 +21,9 @@ export default defineFacet((host) => {
 					const context = withAbortSignal(AbortSignal.timeout(6_000), parent);
 					const taskKey = `${api.conversationId}:${api.taskId}`;
 					const args = call.arguments;
+					const delegation = call.name === "pi__subagents__tools__spawn" || call.name === "pi__subagents__tools__send";
 					const file = call.name === "write" || call.name === "edit" ? args.path
-						: call.name === "bash" || call.name === "powershell" ? "" : undefined;
+						: call.name === "bash" || call.name === "powershell" || delegation ? "" : undefined;
 					// The hook sees the tool's JSON arguments, not its TypeScript parameters.
 					if (typeof file !== "string" || calls.has(taskKey)) return;
 					try {
@@ -40,14 +41,35 @@ export default defineFacet((host) => {
 							absolute = path.value;
 						}
 						const first = await api.entry(run.first, context);
+						// An owned conversation stays a subagent when a person sends it a new task.
+						// Its own view must remain direct even if that turn delegates again.
+						const subagent = delegation && (await open.durable.commit((tx) => tx.conversation(api.conversationId), context))?.owner !== undefined;
+						// The carrier submission was created by the sender's delegated tool, even if its run
+						// has answered before this worker starts a child tool. Never infer a parent from the
+						// currently active conversation or from a child's name.
+						const author = inputAuthor(first);
+						const source = author?.kind === "conversation" && first?.conversationId === api.conversationId
+							? await open.durable.commit(async (tx) => {
+								for (const input of run.inputs) {
+									const submission = await tx.submission(input);
+									if (submission?.type !== "input" || submission.entry !== run.first || !submission.notify) continue;
+									const task = submission.notify.taskId;
+									if (submission.requestId !== `subagent:${task}:1` && submission.requestId !== `subagent:${task}:2`) continue;
+									// A later input may be a person's steer or a different sender's request. Its
+									// resulting writes belong to this child, but cannot safely be charged to one sender.
+									return { conversation: conversationId(author.conversation), task,
+										...(run.inputs.length > 1 ? { mixed: true } : {}) };
+								}
+							}, context) : undefined;
 						const message = first?.model?.find((part) => part.role === "user");
 						const content = message?.content;
 						const title = (typeof content === "string" ? content : content && saidParts(content, first)
 							.flatMap((part) => part.type === "text" ? [part.text] : []).join(" ") || "")
 							.trim().replace(/\s+/g, " ").slice(0, 180);
 						const event: ToolEvent = { kind: "before", conversation: api.conversationId,
-							first: run.first, worker, at, task: api.taskId, file: absolute, title };
-						calls.set(taskKey, event);
+							first: run.first, worker, at, task: api.taskId, file: absolute, title,
+							...(delegation ? { delegation: true } : {}), ...(subagent ? { subagent: true } : {}), ...(source ? { source } : {}) };
+						if (!delegation) calls.set(taskKey, event);
 						// Durable replaces the generation task between rounds; the first entry remains the run's anchor.
 						const key = `${api.conversationId}:${run.first}`;
 						let locations = runs.get(key);

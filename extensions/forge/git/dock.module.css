@@ -16,6 +16,9 @@
 .diff [data-line="header"] { font-weight: 600; }
 .sidebarHost { display: flex; flex-direction: column; min-width: 0; height: 100%; }
 .parentMenu { display: grid; gap: 5px; max-inline-size: 260px; padding: 6px 9px; overflow-wrap: anywhere; }
+.dialogueFooter { flex: none; box-sizing: border-box; inline-size: 100%; max-inline-size: 832px; max-block-size: 35%; overflow: auto; margin-inline: auto; padding: 4px 12px; color: var(--semantic-color-text-secondary, inherit); font: var(--forge-caption, var(--semantic-typography-ui-tertiary)); }
+.dialogueFooter p { margin-block: 2px; }
+.dialogueFooter summary { cursor: pointer; }
 .changeSummary { margin-block-start: 8px; min-inline-size: 0; color: var(--semantic-color-text-secondary, inherit); font: inherit; }
 .changeHeading { display: flex; align-items: center; gap: 2px; min-inline-size: 0; }
 .changeToggle { display: inline-flex; align-items: center; gap: 6px; min-inline-size: 0; padding: 3px 6px; margin-inline-start: -6px; border: 0; border-radius: var(--forge-control-radius, 8px); background: transparent; color: inherit; font: inherit; cursor: pointer; }

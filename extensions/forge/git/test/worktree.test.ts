@@ -24,6 +24,8 @@ type RepoResult = {
 };
 type DialogueResult = {
 	status?: string;
+	aggregate?: boolean;
+	readOnly?: boolean;
 	unattributed?: number;
 	files: DialogueFile[];
 	additions: number;
@@ -212,13 +214,14 @@ it("project Git uses a real worktree for snapshots, safe switching, diffs and bu
 		assert.ok(existsSync(join(root, ".git", "forge-ui-dialogues.json")));
 
 		// Native tool windows do not attribute overlapping disjoint edits or edits between tools.
-		const signal = async (turn: number, kind: ToolEvent["kind"], file = "", session = turn, task = turn, conversation = 1) => {
+		const signal = async (turn: number, kind: ToolEvent["kind"], file = "", session = turn, task = turn, conversation = 1,
+			extras: { delegation?: true; subagent?: true; source?: { conversation: number; task: number; mixed?: boolean }; interrupted?: boolean } = {}) => {
 			const key = `native-${session}:${conversation}:${turn}`;
 			// execute() receives only the already authorized worktree root and repo-relative file.
 			const at = { machine: "test", folder } as ToolEvent["at"];
 			const ids = { conversation, first: turn, at };
-			const event: ToolEvent = kind === "before" ? { ...ids, kind, file, task, title: key }
-				: kind === "after" ? { ...ids, kind, task, blocked: false } : { ...ids, kind, last: turn + 10 };
+			const event: ToolEvent = kind === "before" ? { ...ids, kind, file, task, title: key, ...extras }
+				: kind === "after" ? { ...ids, kind, task, blocked: false } : { ...ids, kind, last: turn + 10, ...(extras.interrupted ? { interrupted: true } : {}) };
 			return execute(host, folder, { op: "", path: key, text: "", version: "" }, true, context,
 				{ tracking: { event, file } });
 		};
@@ -320,6 +323,128 @@ it("project Git uses a real worktree for snapshots, safe switching, diffs and bu
 		await signal(13, "end", "", 12, 13, 2);
 		assert.deepEqual((await track("dialogue-result", "native-12:1:12"))?.files.map((file) => file.name), ["main.txt"]);
 		assert.deepEqual((await track("dialogue-result", "native-12:2:13"))?.files.map((file) => file.name), ["child.txt"]);
+
+
+		// A parent that only delegated has no own file snapshots. Its historical chat still includes the
+		// exact child runs, including a nested carrier and two different conversations editing concurrently.
+		await signal(100, "before", "", 100, 101, 1, { delegation: true });
+		await signal(100, "end", "", 100);
+		await signal(115, "before", "child-one.txt", 100, 116, 2, { source: { conversation: 1, task: 103 } });
+		await signal(115, "before", "", 100, 117, 2, { delegation: true, source: { conversation: 1, task: 103 } });
+		await signal(126, "before", "child-two.txt", 100, 127, 3, { source: { conversation: 1, task: 105 } });
+		put("tracked/child-one.txt", "first child\n");
+		put("tracked/child-two.txt", "second child\n");
+		await signal(115, "after", "", 100, 116, 2);
+		await signal(115, "end", "", 100, 116, 2);
+		await signal(126, "after", "", 100, 127, 3);
+		await signal(126, "end", "", 100, 127, 3);
+		await signal(140, "before", "grandchild.txt", 100, 141, 4, { source: { conversation: 2, task: 120 } });
+		put("tracked/grandchild.txt", "nested child\n");
+		await signal(140, "after", "", 100, 141, 4);
+		await signal(140, "end", "", 100, 141, 4);
+		const parentAggregate = await track("dialogue-result", "native-100:1:100");
+		assert.deepEqual(parentAggregate?.files.map((item) => item.name).sort(), ["child-one.txt", "child-two.txt", "grandchild.txt"]);
+		assert.equal(parentAggregate?.aggregate, true);
+		assert.equal(parentAggregate?.readOnly, true);
+		// Access is checked for every descendant, not just the requested parent.
+		const limited = await execute(host, folder, { op: "dialogue-info", path: "native-100:1:100", text: "", version: "" }, false, context,
+			{ canSeeDialogue: async (key) => key !== "native-100:2:115" }) as { files: DialogueFile[] };
+		assert.deepEqual(limited.files.map(({ name }) => name), ["child-two.txt"]);
+		assert.equal(parentAggregate?.additions, 3);
+		assert.deepEqual((await track("dialogue-result", "native-100:2:115"))?.files.map((item) => item.name).sort(),
+			["child-one.txt"]);
+		assert.deepEqual((await track("dialogue-result", "native-100:3:126"))?.files.map((item) => item.name), ["child-two.txt"]);
+		assert.match((await track("dialogue-diff", "native-100:1:100", "tracked/grandchild.txt"))?.output ?? "", /\+nested child/);
+		assert.match((await execute(host, folder, { op: "dialogue-patch", path: "native-100:1:100", text: "tracked/child-two.txt", version: "" }, false, context) as { output: string }).output, /\+second child/);
+		assert.deepEqual((await track("dialogue-list", "native-100:1"))?.results[0]?.files.map((item) => item.name).sort(),
+			["child-one.txt", "child-two.txt", "grandchild.txt"]);
+		const ownUncommitted = await track("dialogue-list", "", "uncommitted");
+		assert.deepEqual(ownUncommitted?.results.filter((item) => item.key.startsWith("native-100:")).map((item) => item.key).sort(),
+			["native-100:2:115", "native-100:3:126", "native-100:4:140"]);
+		await assert.rejects(() => track("dialogue-revert-all", "native-100:1:100"), /汇总差异只读/);
+		assert.equal(readFileSync(join(folder, "child-two.txt"), "utf8").trim(), "second child");
+		// A person's later input to an existing child has no carrier source and cannot change the old parent summary.
+		await signal(160, "before", "direct-child.txt", 100, 161, 3);
+		put("tracked/direct-child.txt", "direct work\n");
+		await signal(160, "after", "", 100, 161, 3);
+		await signal(160, "end", "", 100, 161, 3);
+		assert.deepEqual((await track("dialogue-result", "native-100:1:100"))?.files.map((item) => item.name).sort(),
+			["child-one.txt", "child-two.txt", "grandchild.txt"]);
+		// Simultaneous same-file child writers are not independently reversible or double counted.
+		await signal(200, "before", "", 100, 201, 1, { delegation: true });
+		await signal(200, "end", "", 100);
+		const sourceA = { source: { conversation: 1, task: 203 } };
+		const sourceB = { source: { conversation: 1, task: 205 } };
+		await signal(215, "before", "contested.txt", 100, 216, 2, sourceA);
+		await signal(226, "before", "contested.txt", 100, 227, 3, sourceB);
+		put("tracked/contested.txt", "unclear competing writes\n");
+		await signal(215, "after", "", 100, 216, 2);
+		await signal(226, "after", "", 100, 227, 3);
+		await signal(215, "end", "", 100, 216, 2);
+		await signal(226, "end", "", 100, 227, 3);
+		assert.equal((await track("dialogue-result", "native-100:1:200"))?.status, "uncertain");
+		assert.deepEqual((await track("dialogue-result", "native-100:1:200"))?.files, []);
+		// Stopping a child preserves completed tool changes, marks both projections incomplete, and refuses undo
+		// while another tool is still tracking the project.
+		await signal(240, "before", "", 100, 241, 1, { delegation: true });
+		await signal(240, "end", "", 100);
+		await signal(255, "before", "cancelled-child.txt", 100, 256, 3, { source: { conversation: 1, task: 243 } });
+		put("tracked/cancelled-child.txt", "confirmed before cancellation\n");
+		await signal(255, "after", "", 100, 256, 3);
+		await assert.rejects(() => track("dialogue-revert-all", "native-100:3:126"), /仍有工具/);
+		await signal(255, "end", "", 100, 256, 3, { interrupted: true });
+		const cancelled = await track("dialogue-result", "native-100:1:240");
+		assert.equal(cancelled?.status, "interrupted");
+		assert.deepEqual(cancelled?.files.map((item) => item.name), ["cancelled-child.txt"]);
+
+
+		// Parent and child writing successive versions of the same file count its final delta exactly once.
+		await signal(300, "before", "sequential.txt", 100, 301);
+		put("tracked/sequential.txt", "parent version\n");
+		await signal(300, "after", "", 100, 301);
+		await signal(300, "before", "", 100, 302, 1, { delegation: true });
+		await signal(300, "end", "", 100);
+		await signal(315, "before", "sequential.txt", 100, 316, 2, { source: { conversation: 1, task: 303 } });
+		put("tracked/sequential.txt", "parent version\nchild version\n");
+		await signal(315, "after", "", 100, 316, 2);
+		await signal(315, "end", "", 100, 316, 2);
+		const sequential = await track("dialogue-result", "native-100:1:300");
+		assert.deepEqual(sequential?.files.map((item) => [item.name, item.additions]), [["sequential.txt", 2]]);
+		const canonicalParent = (await execute(host, folder, { op: "dialogue-list", path: "", text: "", version: "" }, false, context) as {
+			results: { key: string; additions: number; readOnly?: true; aggregate?: true }[];
+		}).results.find((record) => record.key === "native-100:1:300");
+		assert.equal(canonicalParent?.additions, 1);
+		assert.equal(canonicalParent?.readOnly, true);
+		assert.equal(canonicalParent?.aggregate, undefined);
+		assert.match((await track("dialogue-diff", "native-100:1:300", "tracked/sequential.txt"))?.output ?? "", /\+parent version[\s\S]*\+child version/);
+		await signal(400, "before", "gap.txt", 100, 401);
+		put("tracked/gap.txt", "parent version\n");
+		await signal(400, "after", "", 100, 401);
+		await signal(400, "before", "", 100, 402, 1, { delegation: true });
+		await signal(400, "end", "", 100);
+		put("tracked/gap.txt", "external version\n");
+		await signal(415, "before", "gap.txt", 100, 416, 2, { source: { conversation: 1, task: 403 } });
+		put("tracked/gap.txt", "external version\nchild version\n");
+		await signal(415, "after", "", 100, 416, 2);
+		await signal(415, "end", "", 100, 416, 2);
+		const gap = await track("dialogue-result", "native-100:1:400");
+		assert.equal(gap?.status, "uncertain");
+		assert.deepEqual(gap?.files, []);
+
+		// A child taking a person's steer during the same run owns its own edits, but the old sender must not
+		// receive those changes as if they were all caused by its single delegation.
+		await signal(500, "before", "", 100, 501, 1, { delegation: true });
+		await signal(500, "end", "", 100);
+		await signal(515, "before", "mixed-child.txt", 100, 516, 2, { source: { conversation: 1, task: 503 } });
+		put("tracked/mixed-child.txt", "delegated write\n");
+		await signal(515, "after", "", 100, 516, 2);
+		await signal(515, "before", "mixed-child.txt", 100, 517, 2, { source: { conversation: 1, task: 503, mixed: true } });
+		put("tracked/mixed-child.txt", "delegated write\nmanual steer\n");
+		await signal(515, "after", "", 100, 517, 2);
+		await signal(515, "end", "", 100, 517, 2);
+		assert.equal((await track("dialogue-result", "native-100:1:500"))?.status, "uncertain");
+		assert.deepEqual((await track("dialogue-result", "native-100:1:500"))?.files, []);
+		assert.equal((await track("dialogue-result", "native-100:2:515"))?.additions, 2);
 
 		// A large turn's manifest stays small and the patch command reads only the requested file.
 		await signal(14, "before");

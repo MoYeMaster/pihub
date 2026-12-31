@@ -8,7 +8,7 @@ export const View = app.view("main");
 
 const run = { conversation: num(), first: num(), worker: opt(str({ max: 36 })) };
 const ToolEvent = union([
-	obj({ kind: lit("before"), ...run, at: Location, task: num(), file: str({ max: 4096 }), title: str({ max: 180 }) }),
+	obj({ kind: lit("before"), ...run, at: Location, task: num(), file: str({ max: 4096 }), title: str({ max: 180 }), delegation: opt(bool()), subagent: opt(bool()), source: opt(obj({ conversation: num(), task: num(), mixed: opt(bool()) })) }),
 	obj({ kind: lit("after"), ...run, at: Location, task: num(), blocked: bool() }),
 	obj({ kind: lit("end"), ...run, at: Location, last: num(), interrupted: opt(bool()) }),
 ]);

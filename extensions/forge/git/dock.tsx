@@ -8,7 +8,7 @@ import { useMainConversation } from "@earendil-works/pi-roam/v1/web/sessions";
 import { useNearestDefaults } from "@earendil-works/pi-roam/v1/web/sessions";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ProjectGit } from "./contract.ts";
-import { dialogueAnchor, dialogueAnchorEntries } from "./dialogue-anchor.ts";
+import { type ChangeTargets, dialogueAnchorEntries, dialoguePlacements, dialogueTargets, transcriptRegions, type TranscriptRegion } from "./dialogue-anchor.ts";
 import { type DialogueRead, readDialogue, useDialogueQuery } from "./dialogue-query.ts";
 import type { GitDiff, ProjectFileTarget, ProjectScope, SidebarProps } from "./ui-contract.ts";
 import "./dock.css";
@@ -291,55 +291,32 @@ function FormattedPatch({ output, actions }: { output: string; actions?: PatchRe
 }
 
 type DialogueFile = { path: string; name: string; status: string; additions: number | null; deletions: number | null };
-type DialogueSummary = { key: string; status?: AttributionStatus; title?: string; last?: EntryRecord["id"]; files: DialogueFile[]; additions: number; deletions: number; reverts?: DialogueReverts };
-
-type ChangeTarget = { readonly id: EntryRecord["id"]; readonly element: HTMLElement };
-type ChangeRow = { readonly key: string; readonly anchor: string | undefined; readonly element: HTMLElement };
-type ChangeTargets = {
-	readonly entries: readonly ChangeTarget[];
-	readonly rows: readonly ChangeRow[];
-};
+type DialogueSummary = { key: string; status?: AttributionStatus; aggregate?: boolean; readOnly?: boolean; title?: string; last?: EntryRecord["id"]; files: DialogueFile[]; additions: number; deletions: number; reverts?: DialogueReverts };
+type DialogueList = { results: readonly DialogueSummary[]; pending: readonly string[]; writable: boolean };
 const NO_TARGETS: ChangeTargets = { entries: [], rows: [] };
 
-function useChangeTargets(root: HTMLElement, conversation: ConversationKey) {
-	const [targets, setTargets] = useState<ChangeTargets>(NO_TARGETS);
+function useChangeTargets(transcript: HTMLElement) {
+	const [loaded, setLoaded] = useState<{ transcript: HTMLElement; targets: ChangeTargets }>();
 	useEffect(() => {
 		const collect = () => {
-			const found = new Map<EntryRecord["id"], { element: HTMLElement; rank: number }>();
-			const rows: ChangeRow[] = [];
-			const add = (id: EntryRecord["id"], element: HTMLElement, rank: number) => {
-				if (!Number.isSafeInteger(id) || id < 1) return;
-				const previous = found.get(id);
-				if (!previous || previous.rank < rank) found.set(id, { element, rank });
-			};
-			for (const row of root.querySelectorAll<HTMLElement>("[data-row-key]")) {
-				if (row.closest<HTMLElement>("[data-transcript]")?.dataset.transcript !== conversation) continue;
-				const anchor = row.dataset.scrollAnchor;
-				const key = row.dataset.rowKey ?? "";
-				rows.push({ key, anchor, element: row });
-				const answer = row.querySelector<HTMLElement>('[data-transcript-answer="final"]');
-				if (answer && anchor?.startsWith("entry:"))
-					add(Number(anchor.slice("entry:".length)) as EntryRecord["id"], answer, 3);
-				const direct = /^(?:stop|fail|th):(\d+)$/.exec(key);
-				if (direct) add(Number(direct[1]) as EntryRecord["id"], row, key.startsWith("th:") ? 2 : 4);
-			}
-			const entries = [...found].map(([id, { element }]) => ({ id, element }));
-			setTargets((previous) => {
-				const sameEntries = previous.entries.length === entries.length &&
-					previous.entries.every((target, i) => target.id === entries[i]?.id && target.element === entries[i]?.element);
-				const sameRows = previous.rows.length === rows.length &&
-					previous.rows.every((row, i) => row.key === rows[i]?.key && row.anchor === rows[i]?.anchor && row.element === rows[i]?.element);
-				return sameEntries && sameRows ? previous : { entries, rows };
+			const { entries, rows } = dialogueTargets(transcript);
+			setLoaded((previous) => {
+				const targets = previous?.targets;
+				const sameEntries = targets?.entries.length === entries.length &&
+					targets.entries.every((target, i) => target.id === entries[i]?.id && target.element === entries[i]?.element);
+				const sameRows = targets?.rows.length === rows.length &&
+					targets.rows.every((row, i) => row.key === rows[i]?.key && row.anchor === rows[i]?.anchor && row.element === rows[i]?.element);
+				return previous?.transcript === transcript && sameEntries && sameRows ? previous : { transcript, targets: { entries, rows } };
 			});
 		};
 		const observer = new MutationObserver((changes) => {
 			if (touchesRows(changes, "[data-row-key], [data-transcript-answer], [data-transcript]")) collect();
 		});
-		observer.observe(root, { childList: true, subtree: true, attributes: true, attributeFilter: ["data-scroll-anchor", "data-row-key", "data-transcript-answer", "data-transcript"] });
+		observer.observe(transcript, { childList: true, subtree: true, attributes: true, attributeFilter: ["data-scroll-anchor", "data-row-key", "data-transcript-answer", "data-transcript"] });
 		collect();
 		return () => observer.disconnect();
-	}, [root, conversation]);
-	return targets;
+	}, [transcript]);
+	return loaded?.transcript === transcript ? loaded.targets : NO_TARGETS;
 }
 
 function promptTextOf(entry: EntryRecord) {
@@ -365,8 +342,9 @@ const attributionMessage: Record<AttributionStatus, string> = {
 };
 const titleForFile = (file: string) => `${file.split("/").at(-1) ?? file} · 对话更改`;
 
-function ChangesCard({ summary, openTab, onRevertAll, onRevertFile, pending }: {
+function ChangesCard({ summary, writable, openTab, onRevertAll, onRevertFile, pending }: {
 	summary: DialogueSummary;
+	writable: boolean;
 	openTab: (file?: string, title?: string) => void;
 	onRevertAll: () => void;
 	onRevertFile: (path: string) => void;
@@ -375,6 +353,7 @@ function ChangesCard({ summary, openTab, onRevertAll, onRevertFile, pending }: {
 	const [expanded, setExpanded] = useState(false);
 	const { files } = summary;
 	const allReverted = !!summary.reverts?.all;
+	const canRevert = writable && !summary.status && !summary.aggregate && !summary.readOnly;
 	return <div className={css.changeSummary} data-forge-change-summary={summary.key}>
 		<div className={css.changeHeading}>
 			<button type="button" className={css.changeToggle} aria-expanded={expanded} disabled={!files.length}
@@ -382,13 +361,12 @@ function ChangesCard({ summary, openTab, onRevertAll, onRevertFile, pending }: {
 				<svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden="true">
 					<path d="m6 3.5 4.5 4.5L6 12.5" />
 				</svg>
-				<span>{summary.status ? attributionMessage[summary.status] : `${files.length} 个文件已更改`}</span>
+				<span>{summary.status ? attributionMessage[summary.status] : `${summary.aggregate ? "任务汇总 · " : ""}${files.length} 个文件已更改`}</span>
 				<span className={css.changeAdded}>+{count.format(summary.additions)}</span>
 				<span className={css.changeRemoved}>-{count.format(summary.deletions)}</span>
 			</button>
-			{summary.status ? null : allReverted
-				? <span className={css.changeReverted}>已撤回</span>
-				: <IconTip label="撤回全部更改"><button type="button" className={css.changeOpen}
+			{allReverted ? <span className={css.changeReverted}>已撤回</span>
+				: !canRevert ? null : <IconTip label="撤回全部更改"><button type="button" className={css.changeOpen}
 					aria-label="撤回全部更改" disabled={pending} onClick={onRevertAll}><UndoIcon /></button></IconTip>}
 			{files.length > 0 && <IconTip label="在标签页中查看"><button type="button" className={css.changeOpen}
 				aria-label="在标签页中打开对话更改" onClick={() => openTab(undefined, "对话更改")}>
@@ -408,9 +386,8 @@ function ChangesCard({ summary, openTab, onRevertAll, onRevertFile, pending }: {
 							{file.additions === null ? <small>二进制</small> : <><span className={css.changeAdded}>+{position(file.additions)}</span> <span className={css.changeRemoved}>-{position(file.deletions ?? 0)}</span></>}
 						</span>
 					</button>
-					{summary.status ? null : reverted
-						? <span className={css.changeFileReverted}>已撤回</span>
-						: <IconTip label="撤回此文件"><button type="button" className={css.changeFileRevert} aria-label={`撤回 ${file.name}`} disabled={pending}
+					{reverted ? <span className={css.changeFileReverted}>已撤回</span>
+						: !canRevert ? null : <IconTip label="撤回此文件"><button type="button" className={css.changeFileRevert} aria-label={`撤回 ${file.name}`} disabled={pending}
 							onClick={() => onRevertFile(file.path)}><UndoIcon /></button></IconTip>}
 				</div>;
 			})}
@@ -425,14 +402,13 @@ function touchesRows(changes: readonly MutationRecord[], selector: string) {
 }
 
 function useTranscriptConversations(root: HTMLElement) {
-	const [conversations, setConversations] = useState<ConversationKey[]>([]);
+	const [loaded, setLoaded] = useState<{ root: HTMLElement; regions: TranscriptRegion[] }>();
 	useEffect(() => {
 		const collect = () => {
-			const next = [...new Set([...root.querySelectorAll<HTMLElement>("[data-transcript]")]
-				.map((element) => element.dataset.transcript as ConversationKey | undefined)
-				.filter((value): value is ConversationKey => !!value))];
-			setConversations((previous) => previous.length === next.length && previous.every((value, i) => value === next[i])
-				? previous : next);
+			const regions = transcriptRegions(root);
+			setLoaded((previous) => previous?.root === root && previous.regions.length === regions.length &&
+				previous.regions.every((region, i) => region.conversation === regions[i]?.conversation && region.element === regions[i]?.element)
+				? previous : { root, regions });
 		};
 		const observer = new MutationObserver((changes) => {
 			if (touchesRows(changes, "[data-transcript]")) collect();
@@ -441,86 +417,85 @@ function useTranscriptConversations(root: HTMLElement) {
 		collect();
 		return () => observer.disconnect();
 	}, [root]);
-	return conversations;
+	return loaded?.root === root ? loaded.regions : [];
 }
 
-export function ConversationChanges(props: { root: HTMLElement; session: SessionId; workspace?: ProjectScope["workspace"];
+export function ConversationChanges({ root, session, workspace, open }: { root: HTMLElement; session: SessionId; workspace?: ProjectScope["workspace"];
 	open: (target: { record: string; file?: string; title?: string }) => void }) {
-	const conversations = useTranscriptConversations(props.root);
-	if (!props.workspace) return null;
-	return <>{conversations.map((conversation) => <TrackedChanges key={conversation} {...props}
-		workspace={props.workspace!} conversation={conversation} />)}</>;
+	const regions = useTranscriptConversations(root);
+	if (!workspace) return null;
+	return <>{regions.map(({ conversation, element }) => root.contains(element) && element.dataset.transcript === conversation &&
+		<TrackedChanges key={`${session}:${workspace}:${conversation}`} transcript={element} session={session}
+			workspace={workspace} conversation={conversation} open={open} />)}</>;
 }
 
-function TrackedChanges({ root, session, workspace, open, conversation }: { root: HTMLElement; session: SessionId;
+function TrackedChanges({ transcript, session, workspace, open, conversation }: { transcript: HTMLElement; session: SessionId;
 	workspace: ProjectScope["workspace"]; conversation: ConversationKey;
 	open: (target: { record: string; file?: string; title?: string }) => void }) {
 	const feedback = useFeedback();
-	const { location } = useLocation(workspace);
-	const { talk, ready, changed, bump, revision, pending: busy } = useGit(workspace, location);
+	const { defaults, location } = useLocation(workspace);
+	const git = useGit(workspace, location);
 	const [trackingRevision, refreshTracking] = useState(0);
-	useEvents(changed, () => refreshTracking((value) => value + 1));
+	useEvents(git.changed, () => refreshTracking((value) => value + 1));
 	const [reverting, setReverting] = useState<string>();
-	async function revertFromChat(op: string, key: string, text: string, question: string) {
-		if (busy || reverting || !(await feedback.confirm(question))) return;
-		setReverting(key);
-		const data = await talk(op, key, text, "", true).finally(() => setReverting(undefined));
-		if (data?.key) {
-			setResults((previous) => ({ ...previous, [key]: data as DialogueSummary }));
-			bump();
-		} else feedback.notify("error", "撤回失败，请检查当前文件内容后再试。");
-	}
-	const targets = useChangeTargets(root, conversation);
 	const identity = `${session}:${conversation}`;
 	const hold = useHeld(AgentConversation, { session, conversation }, ["view"] as const);
 	const view = hold.kind === "ready" ? hold.held.data.view as ConversationView | null : undefined;
 	const entries = view?.entries;
 	const running = (view?.docs["pi.live"] as LiveState | undefined)?.run !== undefined;
 	const anchorEntries = useMemo(() => dialogueAnchorEntries(entries ?? []), [entries]);
-	const [results, setResults] = useState<Record<string, DialogueSummary>>({});
+	const targets = useChangeTargets(transcript);
+	const { state, previous, reload } = useDialogueQuery<DialogueList>(git.read, "dialogue-list", identity, "", `${git.revision}:${trackingRevision}:${running}`);
 	useEffect(() => {
-		setResults({});
-	}, [identity, location?.machine, location?.folder]);
-	useEffect(() => {
-		if (!ready) return;
-		let live = true;
-		let active = false;
-		const refresh = async () => {
-			if (!live || active || document.hidden) return;
-			active = true;
-			try {
-				const data = await talk("dialogue-list", identity) as { results: DialogueSummary[] } | undefined;
-				if (live && data) setResults(Object.fromEntries(data.results.map((record) => [record.key, record])));
-			} finally { active = false; }
-		};
-		void refresh();
+		const refresh = () => { if (!document.hidden) reload(); };
 		document.addEventListener("visibilitychange", refresh);
-		return () => {
-			live = false;
-			document.removeEventListener("visibilitychange", refresh);
-		};
-	}, [ready, revision, identity, talk, trackingRevision, running]);
-	const cards = [];
-	for (const summary of Object.values(results)) {
-		if (!summary.files.length && !summary.status) continue;
-		const first = Number(summary.key.slice(identity.length + 1));
-		if (!summary.key.startsWith(identity + ":") || !Number.isSafeInteger(first) || first < 1) continue;
-		const { last, key } = summary;
-		if (last !== undefined && last < first) continue;
-		const element = (last === undefined ? undefined : targets.entries.find((target) => target.id === last)?.element)
-			?? dialogueAnchor(targets.rows, anchorEntries, first, last ?? first)?.element;
-		if (element) cards.push({ key, element, id: `dialogue-files:${key}`, summary });
+		return () => document.removeEventListener("visibilitychange", refresh);
+	}, [reload]);
+	const shown = state.kind === "ready" ? state : state.kind === "loading" ? previous : undefined;
+	const placements = shown ? dialoguePlacements(identity,
+		shown.results.filter((record) => record.files.length || record.status), transcript, targets, anchorEntries) : [];
+	async function revertFromChat(op: string, summary: DialogueSummary, text: string, question: string) {
+		if (state.kind !== "ready" || !state.writable || summary.aggregate || summary.readOnly || summary.status || git.pending || reverting || !(await feedback.confirm(question))) return;
+		setReverting(summary.key);
+		try {
+			const data = await git.talk(op, summary.key, text, "", true);
+			if (data?.key) git.bump();
+			else feedback.notify("error", "撤回失败，请检查当前文件内容后再试。");
+		} finally { setReverting(undefined); }
 	}
-	return cards.map(({ key, element, id, summary }) => {
-		const busyCard = busy || reverting === key;
-		return createPortal(<ChangesCard key={key} summary={summary} pending={busyCard}
-			openTab={(file, title) => open({ record: key, ...(file ? { file } : {}), ...(title ? { title } : {}) })}
-			onRevertAll={() => void revertFromChat("dialogue-revert-all", key, "",
-				"撤回这段对话修改的全部文件？文件会恢复为对话开始前的版本，如果文件之后有修改，撤回会停止。")}
-			onRevertFile={(path) => void revertFromChat("dialogue-revert-file", key, path,
-				`撤回对话对 ${path} 的修改？当前文件会恢复为对话开始前的版本，如果文件之后有修改，撤回会停止。`)} />,
-			element, id);
-	});
+	const card = (summary: DialogueSummary) => <ChangesCard key={summary.key} summary={summary}
+		writable={state.kind === "ready" && !!state.writable} pending={git.pending || reverting !== undefined}
+		openTab={(file, title) => open({ record: summary.key, ...(file ? { file } : {}), ...(title ? { title } : {}) })}
+		onRevertAll={() => void revertFromChat("dialogue-revert-all", summary, "",
+			"撤回这段对话修改的全部文件？文件会恢复为对话开始前的版本，如果文件之后有修改，撤回会停止。")}
+		onRevertFile={(path) => void revertFromChat("dialogue-revert-file", summary, path,
+			`撤回对话对 ${path} 的修改？当前文件会恢复为对话开始前的版本，如果文件之后有修改，撤回会停止。`)} />;
+	const anchored = placements.filter(({ element }) => !!element);
+	const unanchored = placements.filter(({ element }) => !element);
+	const noRecords = state.kind === "ready" && !state.results.length && !state.pending.length;
+	const trackedTools = /^(?:write|edit|bash|powershell|codemode)$/;
+	const unknown = noRecords && (!entries || entries.some((entry) => entry.model?.some((message) =>
+		message.role === "toolResult" ? trackedTools.test(message.toolName)
+			: message.role === "assistant" && message.content.some((part) => part.type === "toolCall" && trackedTools.test(part.name)))));
+	const pending = state.kind === "ready" && state.pending.length > 0;
+	// Never portal a record into an unrelated message to make it visible; historical rows may not be mounted.
+	// The footer belongs to this transcript only and remains usable until the matching rows arrive.
+	const unavailable = defaults.kind === "failed" ? defaults.error : git.held.kind === "failed" ? git.held.error
+		: !location && defaults.kind === "ready" ? "当前项目没有可用的 Git 目录。"
+			: git.held.kind === "unavailable" && !!location ? "无法访问项目 Git。" : undefined;
+	const showFooter = !git.ready || state.kind !== "ready" || !placements.length || unanchored.length > 0 || pending;
+	return <>{anchored.map(({ summary, element }) => createPortal(card(summary), element!, `dialogue-files:${summary.key}`))}
+		{showFooter && createPortal(<div className={css.dialogueFooter} data-forge-dialogue-state={unavailable ? "failed" : unknown ? "unrecorded" : pending ? "tracking" : state.kind === "ready" && !placements.length ? "empty" : state.kind}>
+			{unavailable ? <ErrorLine text={unavailable} /> : !git.ready ? <p role="status">正在连接项目 Git…</p>
+				: state.kind !== "ready" ? <DialogueStatus state={state} reload={reload} />
+				: unknown ? <div><p>未找到文件更改记录（可能无变更或快照缺失）。</p><button type="button" onClick={reload}>重试</button></div>
+				: pending ? <p role="status">正在追踪此轮更改，尚未完成快照。</p>
+				: !placements.length ? <p>此对话没有记录到文件更改。</p> : null}
+			{unanchored.length > 0 && <details><summary>{unanchored.length} 轮更改暂未定位到可见消息</summary>
+				{unanchored.map(({ summary }) => <section key={summary.key}><p>{summary.title || `对话更改 · ${summary.key.slice(identity.length + 1)}`}</p>{card(summary)}</section>)}
+			</details>}
+		</div>, transcript, `dialogue-footer:${identity}`)}
+	</>;
 }
 
 export function ConversationDiff({ workspace, record, file }: { workspace: ProjectScope["workspace"]; record: string; file?: string }) {
@@ -534,8 +509,9 @@ export function ConversationDiff({ workspace, record, file }: { workspace: Proje
 	const reverts = state.kind === "ready" ? state.reverts : {};
 	const busy = working || !!git.pending;
 	const status = state.kind === "ready" ? state.status : undefined;
+	const canRevert = state.kind === "ready" && state.writable && !state.aggregate && !state.readOnly && !state.status;
 	async function revert(op: string, text: string, question: string) {
-		if (busy || !(await feedback.confirm(question))) return;
+		if (!canRevert || busy || !(await feedback.confirm(question))) return;
 		setWorking(true);
 		try {
 			const data = await git.talk(op, record, text, "", true);
@@ -554,23 +530,23 @@ export function ConversationDiff({ workspace, record, file }: { workspace: Proje
 	const currentReverted = !!(reverts.all || (file && reverts.files?.includes(file)));
 	return <section className={css.diff} aria-label="对话更改">
 		<header><strong>对话更改</strong><span title={file}>{file ?? "全部文件"}</span>
-			{status ? null : currentReverted
-				? <span className={css.patchReverted}>{reverts.all ? "已全部撤回" : "已撤回"}</span>
-				: <IconTip label={file ? "撤回此文件" : "撤回全部更改"}><button type="button" className={css.patchRevertIcon} disabled={state.kind !== "ready" || !state.files.length || busy}
+			{currentReverted ? <span className={css.patchReverted}>{reverts.all ? "已全部撤回" : "已撤回"}</span>
+				: !canRevert ? null : <IconTip label={file ? "撤回此文件" : "撤回全部更改"}><button type="button" className={css.patchRevertIcon} disabled={state.kind !== "ready" || !state.files.length || busy}
 					aria-label={file ? "撤回此文件" : "撤回全部更改"}
 					onClick={() => file ? revertFile(file) : revertAll()}><UndoIcon /></button></IconTip>}
 			<button type="button" className="forge-ui-icon" aria-label="刷新对话差异" title="刷新对话差异"
 				disabled={!git.ready || busy} onClick={() => reload((n) => n + 1)}><RefreshIcon /></button></header>
 		<ErrorLine text={git.error} />
 		{status && <p className={css.panelNote}>{attributionMessage[status]}</p>}
+		{state.kind === "ready" && (state.aggregate || state.readOnly) && <p className={css.panelNote}>含子代理的任务汇总仅供查看，请在各独立对话中查看实际更改。</p>}
 		{!location ? <p>当前项目没有可用的 Git 目录。</p>
 			: git.held.kind === "failed" ? <ErrorLine text={git.held.error} />
 			: !git.ready ? <p>{git.held.kind === "unavailable" ? "无法访问项目 Git。" : "正在连接项目 Git…"}</p>
-			: file ? <DialogueFileDiff read={git.read} record={record} file={file} version={version} pending={busy} onRevertHunk={status ? undefined : revertHunk} />
 			: state.kind !== "ready" ? <DialogueStatus state={state} reload={reloadInfo} />
+			: file ? <DialogueFileDiff read={git.read} record={record} file={file} version={version} pending={busy} onRevertHunk={canRevert ? revertHunk : undefined} />
 			: !state.files.length ? <p>此轮没有文件更改。</p>
 			: state.files.map((item) => <LazyDialoguePatch key={item.path} read={git.read} record={record} file={item} version={version} pending={busy}
-				onRevertFile={status ? undefined : revertFile} onRevertHunk={status ? undefined : revertHunk} />)}
+				onRevertFile={canRevert ? revertFile : undefined} onRevertHunk={canRevert ? revertHunk : undefined} />)}
 	</section>;
 }
 
@@ -596,6 +572,7 @@ type PanelRecord = {
 	readonly turn: EntryRecord["id"];
 	readonly ordinal: number;
 	readonly status?: AttributionStatus;
+	readonly readOnly?: boolean;
 	readonly files: readonly DialogueFile[];
 	readonly additions: number;
 	readonly deletions: number;
@@ -636,7 +613,7 @@ function dialogueGroups(summaries: readonly DialogueSummary[]): PanelConversatio
 			additions: turns.reduce((sum, row) => sum + row.additions, 0),
 			deletions: turns.reduce((sum, row) => sum + row.deletions, 0),
 			turns: turns.map(({ summary, files, additions, deletions, meta }, index) => ({
-				key: summary.key, ...(summary.status ? { status: summary.status } : {}), ...(summary.title ? { title: summary.title } : {}),
+				key: summary.key, ...(summary.status ? { status: summary.status } : {}), ...(summary.aggregate || summary.readOnly ? { readOnly: true } : {}), ...(summary.title ? { title: summary.title } : {}),
 				turn: Number(meta.turn) as EntryRecord["id"], ordinal: index + 1,
 				files, additions, deletions, reverts: summary.reverts ?? {},
 			})),
@@ -773,7 +750,7 @@ function DialogueGroup({ record, session, conversation, title, talk, read, writa
 	const promptTitle = usePromptTitle(session, conversation, record.turn, record.title);
 	const label = record.title || promptTitle || "对话更改";
 	const locked = pending || busy;
-	const canRevert = writable && !record.status;
+	const canRevert = writable && !record.status && !record.readOnly;
 	async function act(op: string, text: string, question: string) {
 		if (!canRevert || locked || !(await feedback.confirm(question))) return;
 		setBusy(true);
@@ -812,6 +789,7 @@ function DialogueGroup({ record, session, conversation, title, talk, read, writa
 				onClick={() => openConversationDiff?.({ record: record.key, title: label + " · 对话更改" })}><OpenInTabIcon /></button></IconTip>
 		</div>
 		{record.status && <p className={css.panelNote}>{attributionMessage[record.status]}</p>}
+		{record.readOnly && <p className={css.panelNote}>含子代理的对话，只读更改记录。</p>}
 		{open && <div className={css.groupFiles} role="list">
 			{record.files.map((file) => <DialogueFileRow key={file.path} record={record.key} file={file}
 				read={read} writable={canRevert} pending={locked} version={version}
@@ -856,7 +834,7 @@ function DialogueFileRow({ record, file, read, writable, pending, version, openC
 	</div>;
 }
 
-type DialogueManifest = { status?: AttributionStatus; files: DialogueFile[]; reverts: DialogueReverts };
+type DialogueManifest = { status?: AttributionStatus; aggregate?: boolean; readOnly?: boolean; writable: boolean; files: DialogueFile[]; reverts: DialogueReverts };
 type DialoguePatch = { output: string; reverts: DialogueReverts };
 type FileDiffProps = {
 	read?: DialogueRead;
