@@ -6,7 +6,16 @@ trap 'echo "Failed at line $LINENO"' ERR
 export PATH="$ANDROID_HOME/cmdline-tools/latest/bin:$ANDROID_HOME/emulator:$ANDROID_HOME/platform-tools:$PATH"
 image="system-images;android-35;google_apis;x86_64"
 sdkmanager "emulator" "platform-tools" "$image"
+export ANDROID_AVD_HOME="$RUNNER_TEMP/avd"
+mkdir -p "$ANDROID_AVD_HOME"
 avdmanager create avd --name pighub --package "$image" --device pixel_6 <<<no
+if [[ ! -f "$ANDROID_AVD_HOME/pighub.ini" ]]; then
+  # Some command-line tools follow XDG defaults instead of ANDROID_AVD_HOME.
+  config=$(find "$HOME" "$RUNNER_TEMP" -name pighub.ini -print -quit)
+  test -n "$config"
+  export ANDROID_AVD_HOME="${config%/*}"
+fi
+emulator -list-avds | grep -Fx pighub
 if [[ ! -w /dev/kvm ]]; then
   sudo chgrp "$(id -gn)" /dev/kvm
   sudo chmod g+rw /dev/kvm
@@ -14,8 +23,11 @@ fi
 emulator -avd pighub -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect >"$RUNNER_TEMP/emulator.log" 2>&1 &
 pid=$!
 trap 'kill "$pid" 2>/dev/null || true' EXIT
-timeout 240 adb wait-for-device || { tail -50 "$RUNNER_TEMP/emulator.log"; exit 1; }
-timeout 240 adb shell 'until [ "$(getprop sys.boot_completed)" = 1 ]; do getprop init.svc.bootanim >/dev/null; done'
+timeout 100 adb wait-for-device || { tail -50 "$RUNNER_TEMP/emulator.log"; exit 1; }
+timeout 240 adb shell 'until [ "$(getprop sys.boot_completed)" = 1 ]; do logcat -d -t 1 >/dev/null; done'
+for setting in window_animation_scale transition_animation_scale animator_duration_scale; do
+  adb shell settings put global "$setting" 0
+done
 adb shell input keyevent KEYCODE_WAKEUP
 adb shell wm dismiss-keyguard
 adb install build/PigHub-test.apk
@@ -24,6 +36,7 @@ adb shell am start -W -n io.pighub.console/.Console
 screen() {
   adb shell uiautomator dump /sdcard/window.xml >/dev/null
   adb exec-out cat /sdcard/window.xml >"$RUNNER_TEMP/pighub.xml"
+  grep -oE 'text="[^"]+"' "$RUNNER_TEMP/pighub.xml" || true
 }
 tap() {
   local bounds
