@@ -442,18 +442,37 @@ function TrackedChanges({ transcript, session, workspace, open, conversation }: 
 	const hold = useHeld(AgentConversation, { session, conversation }, ["view"] as const);
 	const view = hold.kind === "ready" ? hold.held.data.view as ConversationView | null : undefined;
 	const entries = view?.entries;
-	const running = (view?.docs["pi.live"] as LiveState | undefined)?.run !== undefined;
+	const run = (view?.docs["pi.live"] as LiveState | undefined)?.run;
+	const running = run !== undefined;
 	const anchorEntries = useMemo(() => dialogueAnchorEntries(entries ?? []), [entries]);
 	const targets = useChangeTargets(transcript);
-	const { state, previous, reload } = useDialogueQuery<DialogueList>(git.read, "dialogue-list", identity, "", `${git.revision}:${trackingRevision}:${running}`);
+	// A completed tool can add the first checkpoint before the run-end notification.
+	const checkpoint = running ? entries?.findLast((entry) => entry.model?.some((message) => message.role === "toolResult"))?.id : undefined;
+	const { state, previous, reload } = useDialogueQuery<DialogueList>(git.read, "dialogue-list", identity, "", `${git.revision}:${trackingRevision}:${running}:${checkpoint ?? ""}`);
 	useEffect(() => {
 		const refresh = () => { if (!document.hidden) reload(); };
 		document.addEventListener("visibilitychange", refresh);
 		return () => document.removeEventListener("visibilitychange", refresh);
 	}, [reload]);
 	const shown = state.kind === "ready" ? state : state.kind === "loading" ? previous : undefined;
-	const placements = shown ? dialoguePlacements(identity,
-		shown.results.filter((record) => record.files.length || record.status), transcript, targets, anchorEntries) : [];
+	const changes = shown?.results.filter((record) => record.files.length > 0) ?? [];
+	// A streaming answer uses its timestamp until the final entry is committed.
+	const placements = dialoguePlacements(identity, changes.map((summary) =>
+		summary.status === "tracking" && summary.last === undefined && summary.key === `${identity}:${run?.first}`
+			? { ...summary, last: entries?.at(-1)?.id } : summary
+	), transcript, targets, anchorEntries);
+	for (const placement of placements) {
+		const { summary } = placement;
+		if (summary.status !== "tracking") continue;
+		if (summary.key !== `${identity}:${run?.first}`) {
+			if (summary.last === undefined) placement.element = undefined;
+			continue;
+		}
+		const streaming = targets.rows.findLast((row) => row.anchor?.startsWith("a:") && transcript.contains(row.element));
+		const answer = streaming?.element.querySelector<HTMLElement>("[data-transcript-answer]");
+		if (answer) placement.element = answer;
+		else if (placement.element?.dataset.scrollAnchor === `entry:${run?.first}`) placement.element = undefined;
+	}
 	async function revertFromChat(op: string, summary: DialogueSummary, text: string, question: string) {
 		if (state.kind !== "ready" || !state.writable || summary.aggregate || summary.readOnly || summary.status || git.pending || reverting || !(await feedback.confirm(question))) return;
 		setReverting(summary.key);
@@ -471,26 +490,16 @@ function TrackedChanges({ transcript, session, workspace, open, conversation }: 
 		onRevertFile={(path) => void revertFromChat("dialogue-revert-file", summary, path,
 			`撤回对话对 ${path} 的修改？当前文件会恢复为对话开始前的版本，如果文件之后有修改，撤回会停止。`)} />;
 	const anchored = placements.filter(({ element }) => !!element);
-	const unanchored = placements.filter(({ element }) => !element);
-	const noRecords = state.kind === "ready" && !state.results.length && !state.pending.length;
-	const trackedTools = /^(?:write|edit|bash|powershell|codemode)$/;
-	const unknown = noRecords && (!entries || entries.some((entry) => entry.model?.some((message) =>
-		message.role === "toolResult" ? trackedTools.test(message.toolName)
-			: message.role === "assistant" && message.content.some((part) => part.type === "toolCall" && trackedTools.test(part.name)))));
-	const pending = state.kind === "ready" && state.pending.length > 0;
+	const unanchored = placements.filter(({ element, summary }) => !element && summary.status !== "tracking");
 	// Never portal a record into an unrelated message to make it visible; historical rows may not be mounted.
 	// The footer belongs to this transcript only and remains usable until the matching rows arrive.
 	const unavailable = defaults.kind === "failed" ? defaults.error : git.held.kind === "failed" ? git.held.error
 		: !location && defaults.kind === "ready" ? "当前项目没有可用的 Git 目录。"
 			: git.held.kind === "unavailable" && !!location ? "无法访问项目 Git。" : undefined;
-	const showFooter = !git.ready || state.kind !== "ready" || !placements.length || unanchored.length > 0 || pending;
+	const showFooter = unavailable || state.kind === "failed" || unanchored.length > 0;
 	return <>{anchored.map(({ summary, element }) => createPortal(card(summary), element!, `dialogue-files:${summary.key}`))}
-		{showFooter && createPortal(<div className={css.dialogueFooter} data-forge-dialogue-state={unavailable ? "failed" : unknown ? "unrecorded" : pending ? "tracking" : state.kind === "ready" && !placements.length ? "empty" : state.kind}>
-			{unavailable ? <ErrorLine text={unavailable} /> : !git.ready ? <p role="status">正在连接项目 Git…</p>
-				: state.kind !== "ready" ? <DialogueStatus state={state} reload={reload} />
-				: unknown ? <div><p>未找到文件更改记录（可能无变更或快照缺失）。</p><button type="button" onClick={reload}>重试</button></div>
-				: pending ? <p role="status">正在追踪此轮更改，尚未完成快照。</p>
-				: !placements.length ? <p>此对话没有记录到文件更改。</p> : null}
+		{showFooter && createPortal(<div className={css.dialogueFooter} data-forge-dialogue-state={unavailable ? "failed" : state.kind}>
+			{unavailable ? <ErrorLine text={unavailable} /> : state.kind === "failed" ? <DialogueStatus state={state} reload={reload} /> : null}
 			{unanchored.length > 0 && <details><summary>{unanchored.length} 轮更改暂未定位到可见消息</summary>
 				{unanchored.map(({ summary }) => <section key={summary.key}><p>{summary.title || `对话更改 · ${summary.key.slice(identity.length + 1)}`}</p>{card(summary)}</section>)}
 			</details>}

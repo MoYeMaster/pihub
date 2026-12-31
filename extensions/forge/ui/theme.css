@@ -9,6 +9,8 @@
   --forge-radius: var(--semantic-dimension-radius-medium);
   --forge-control-radius: var(--semantic-dimension-radius-medium);
   --forge-control-size: var(--semantic-dimension-size-medium);
+  --forge-header-height: max(30px, var(--forge-control-size));
+  --forge-header-gap: 3px;
   --forge-icon-size: calc(var(--semantic-dimension-size-icon-small) + var(--semantic-dimension-space-gap-x-small));
   --forge-activity-button-size: calc(var(--forge-control-size) + 5px);
   --forge-activity-icon-size: calc(var(--semantic-dimension-size-icon) + var(--semantic-dimension-space-gap-x-small));
@@ -44,6 +46,10 @@
   padding-block-start: 0;
 }
 
+[data-coding-app="desktop"] [data-coding-sidebar][data-row-free] > :has(.forge-ui-rail) {
+  padding-block-start: 0;
+}
+
 [data-coding-sidebar][data-row-free] {
   --host-title-row: var(--app-title-row);
 }
@@ -54,7 +60,8 @@
   margin: 0 8px 6px;
 }
 
-[data-coding-app="desktop"] main [class*="_inset"]:has([data-coding-start], [data-coding-project], .forge-ui-dock) {
+/* Keep the host title spacer, but not the screen inset below it. */
+[data-coding-app="desktop"] main [data-coding-title-row] + :has(.forge-ui-start-dock, .forge-ui-dock) {
   padding-block-start: 0;
 }
 
@@ -64,13 +71,10 @@
   isolation: isolate;
   grid-template-columns: minmax(min(160px, 25%), var(--forge-session-width, 33fr))
     minmax(min(160px, 25%), var(--forge-workspace-width, 67fr));
-  grid-template-rows: 44px minmax(0, 1fr);
-  column-gap: 6px;
+  grid-template-rows: calc(var(--forge-header-height) + var(--forge-header-gap)) minmax(0, 1fr);
+  padding-block: 0;
+  gap: 0 6px;
   background: transparent;
-}
-
-:is([data-coding-start], [data-coding-project]):has(> .forge-ui-start-dock .forge-ui-project-tab-pane:not([hidden]) [data-text-file-editor]) {
-  row-gap: 0;
 }
 
 :is([data-coding-start], [data-coding-project]):has(> .forge-ui-start-dock) > :not(.forge-ui-start-dock) {
@@ -106,7 +110,7 @@
   display: flex;
   align-items: flex-start;
   gap: var(--forge-space-2);
-  padding: 7px 10px;
+  padding-inline: 10px;
   pointer-events: none;
 }
 
@@ -272,7 +276,7 @@
   flex-direction: column;
   align-items: center;
   gap: var(--semantic-dimension-space-gap-x-small);
-  padding-block: var(--semantic-dimension-space-padding-x-small) var(--forge-foot-reserve);
+  padding-block: 0 var(--forge-foot-reserve);
   overflow: auto;
   scrollbar-width: none;
   color: var(--semantic-color-icon-secondary);
@@ -343,7 +347,8 @@
   align-items: center;
   justify-content: space-between;
   flex: none;
-  min-block-size: var(--semantic-dimension-size-medium);
+  block-size: var(--forge-header-height);
+  margin-block-end: var(--forge-header-gap);
 }
 .forge-ui-activity-toolbar > .forge-ui-activity-heading { flex: 1; }
 .forge-ui-activity-tools {
@@ -402,7 +407,8 @@
 .forge-ui-rail-pane-head {
   display: flex;
   align-items: center;
-  min-block-size: 34px;
+  block-size: var(--forge-header-height);
+  margin-block-end: var(--forge-header-gap);
   flex: none;
   padding-inline: 5px;
 }
@@ -414,7 +420,8 @@
   gap: 5px;
   flex: 1;
   min-inline-size: 0;
-  padding: 5px;
+  padding: 0 5px;
+  block-size: 100%;
   color: var(--semantic-color-text-primary);
   font: inherit;
   font-weight: 500;
@@ -966,7 +973,7 @@ button.forge-ui-shortcut {
   min-block-size: 0;
   grid-template-columns: minmax(min(160px, 25%), var(--forge-session-width))
     minmax(min(160px, 25%), var(--forge-workspace-width));
-  grid-template-rows: 44px minmax(0, 1fr);
+  grid-template-rows: calc(var(--forge-header-height) + var(--forge-header-gap)) minmax(0, 1fr);
   column-gap: 6px;
   margin: var(--title-row-block-size, 0px) 6px 6px;
 }
@@ -1017,9 +1024,9 @@ button.forge-ui-shortcut {
   padding-inline: 10px;
 }
 
-:is(.forge-ui-tabbar, .forge-ui-start-tabs):has(.forge-ui-editor-save-slot:not(:empty)) {
-  align-items: end;
-  padding-block-end: 0;
+:is(.forge-ui-tabbar, .forge-ui-start-tabs) {
+  align-items: center;
+  margin-block-end: var(--forge-header-gap);
 }
 
 .forge-ui-editor-save-slot {
@@ -1088,7 +1095,7 @@ button.forge-ui-shortcut {
   gap: var(--forge-space-3);
   padding: 5px 8px;
   min-inline-size: 0;
-  block-size: 29px;
+  block-size: var(--forge-header-height);
 }
 
 .forge-ui-tab button[role="tab"] { flex: 1; text-align: start; }
