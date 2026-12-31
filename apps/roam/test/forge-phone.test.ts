@@ -4,12 +4,9 @@ import { writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { it } from "node:test";
 import { BACKGROUND_CONTEXT as context } from "@earendil-works/pi-roam/v1";
-import { ModelProvider } from "@earendil-works/pi-roam/v1/providers";
-import { BROWSER_SKIP, ids, PHONE } from "@earendil-works/pi-roam/v1/testing";
+import { BROWSER_SKIP, callAnswer, ids, owner, PHONE, testModelProvider } from "@earendil-works/pi-roam/v1/testing";
 import { codingWorld } from "./coding-world.ts";
-import { ProbeProvider } from "./plugins/transcript-probe/contract.ts";
 import { asAgents } from "./sessions-server.ts";
-import { BY } from "./things/kind-server.ts";
 
 it(
 	"uses the phone rail for project tabs and restores the tablet sidebar",
@@ -17,17 +14,24 @@ it(
 	async () => {
 		const world = await codingWorld(PHONE, "dark", "owner", [
 			"../../extensions/forge/ui",
-			"test/plugins/transcript-probe",
+			"test/plugins/worker-sleep",
 		]);
 		try {
 			const { page, p3, pi, deployFix } = world;
 			const { browser } = page;
-			const provider = await world.store((store, ctx) =>
-				store.make({ kind: ProbeProvider.name, name: "Probe", workspace: deployFix, input: {}, by: BY }, ctx),
+			// Keep a real run pending for Stop without replacing the page root or using a paid model.
+			const provider = await testModelProvider(
+				page.server,
+				{
+					workspace: deployFix,
+					by: await owner(page.server, context),
+					script: [callAnswer("gated", {}), "finished"],
+				},
+				context,
 			);
 			const model = {
-				provider: ids.thing(provider, ModelProvider),
-				model: ids.model("m1"),
+				provider,
+				model: ids.model("faux-1"),
 				thinking: "off",
 			} as const;
 			await asAgents(page.server.host, deployFix, (agent, ctx) => agent.setModel!({ model }, ctx), context);

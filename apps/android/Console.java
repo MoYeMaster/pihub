@@ -20,6 +20,7 @@ import android.widget.Button;
 import android.widget.EditText;
 import android.widget.LinearLayout;
 import android.widget.ProgressBar;
+import android.widget.ScrollView;
 import android.widget.TextView;
 import java.net.URI;
 
@@ -61,7 +62,9 @@ public final class Console extends Activity {
         form.setOrientation(LinearLayout.VERTICAL);
         int gap = Math.round(20 * getResources().getDisplayMetrics().density);
         form.setPadding(gap, gap, gap, gap);
-        root.addView(form);
+        ScrollView scroll = new ScrollView(this);
+        scroll.addView(form);
+        root.addView(scroll);
         TextView title = new TextView(this);
         title.setText("PigHub  /  连接电脑");
         title.setTextSize(24);
@@ -88,6 +91,8 @@ public final class Console extends Activity {
             }
             input.setText("");
             preferences.edit().putString("origin", origin).apply();
+            getSystemService(android.view.inputmethod.InputMethodManager.class)
+                .hideSoftInputFromWindow(input.getWindowToken(), 0);
             connect(address);
         }));
         form.addView(button("清除所有站点登录和本地数据", v ->

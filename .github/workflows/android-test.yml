@@ -8,7 +8,7 @@ permissions:
   contents: read
 jobs:
   apk:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
@@ -36,6 +36,10 @@ jobs:
           name: PigHub-Android-test
           path: apps/android/build/PigHub-test.apk
           if-no-files-found: error
+
+      - name: Launch the test APK on an Android emulator
+        timeout-minutes: 10
+        run: bash apps/android/smoke.sh
 
   console:
     runs-on: ubuntu-latest
