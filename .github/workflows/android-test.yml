@@ -1,0 +1,22 @@
+name: Android test APK
+on:
+  push:
+    branches: [feat/mobile-console]
+    paths: ['apps/android/**', '.github/workflows/android-test.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - run: sdkmanager "platforms;android-35" "build-tools;35.0.0"
+      - run: bash apps/android/build.sh
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: PigHub-Android-test
+          path: apps/android/build/PigHub-test.apk
+          if-no-files-found: error
