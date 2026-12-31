@@ -142,8 +142,8 @@ export function ProjectRail({ model }: { model: RailModel }) {
   const hasLocalSelection = leftTabs.active !== undefined;
   const openSession = (session: WorkspaceId, title: string) => {
     if (narrow) {
-      showMainChat();
-      return false;
+      leftTabs.session(session, title);
+      return true;
     }
     if (routedSession === session) { setRoutedChatClosed(false); leftTabs.select(null); }
     else leftTabs.session(session, title);
@@ -332,7 +332,7 @@ export function ProjectRail({ model }: { model: RailModel }) {
       </TitleBarItem>
       {compactRail && createPortal(newRow, compactRail)}
       {creation.host}
-      <ActivityBar hidden={layoutSettings.hiddenActivities} panels={{
+      <ActivityBar workspace={at} existing={creation.existing} hidden={layoutSettings.hiddenActivities} panels={{
         conversations: <>
           <h2 className="forge-ui-activity-heading">对话管理</h2>
           <div className="forge-ui-rail-pane-body" data-coding-rail-scroll="">
@@ -402,6 +402,7 @@ export function RailFoot({ model }: { model: RailFootModel }) {
           </Sidebar.Trigger>
         </TitleBarItem>
       )}
+      {frame.kind === "drawer" && <button type="button" onClick={frame.close}>返回工作台</button>}
       <div className="forge-ui-foot-shortcut"><RailShortcuts /></div>
       <div className="forge-ui-foot-actions">
         {inbox && <HoverTip text={inbox.tip}><button type="button" className="forge-ui-icon" aria-label={inbox.label}

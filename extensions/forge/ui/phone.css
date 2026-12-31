@@ -1,0 +1,115 @@
+/* Follow Roam's form. Its drawer owns swipe, focus trapping and the system Back entry. */
+[data-coding-drawer-kept]:has(.forge-ui-activity-layout[data-phone]) {
+  inline-size: 100%;
+  max-inline-size: none;
+  padding-block-end: max(8px, env(safe-area-inset-bottom));
+  gap: 4px;
+  background: var(--forge-panel);
+}
+
+.forge-ui-activity-layout[data-phone] {
+  display: flex;
+  flex-direction: column;
+  min-inline-size: 0;
+}
+
+.forge-ui-activity-layout[data-phone] > .forge-ui-activity-panel,
+.forge-phone-tabs:not([hidden]),
+.forge-phone-tabs > .forge-ui-pane {
+  flex: 1;
+  min-block-size: 0;
+  min-inline-size: 0;
+}
+
+.forge-phone-tabs:not([hidden]) {
+  display: flex;
+  flex-direction: column;
+}
+
+.forge-phone-tools,
+[data-coding-drawer-kept] .forge-ui-foot,
+[data-coding-drawer-kept] .forge-ui-foot-actions {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  gap: 6px;
+  position: static;
+  inline-size: auto;
+  padding: 0 6px;
+}
+
+[data-coding-drawer-kept] .forge-ui-foot {
+  order: -1;
+  justify-content: space-between;
+}
+
+.forge-phone-tools > button,
+.forge-phone-resume,
+[data-coding-drawer-kept] .forge-ui-foot > button {
+  flex: none;
+  border: none;
+  border-radius: 20px;
+  color: inherit;
+  background: var(--forge-raised);
+  padding-inline: 12px;
+  min-block-size: 40px;
+}
+
+.forge-phone-resume { align-self: end; margin-inline: 10px; }
+.forge-phone-tabs .forge-ui-tablist { overflow-x: auto; }
+.forge-phone-tabs .forge-ui-tab { min-block-size: 40px; }
+.forge-phone-launch {
+  flex: none;
+  order: 99;
+  min-inline-size: 0;
+  padding-block-end: max(8px, env(safe-area-inset-bottom));
+}
+
+:is(.forge-phone-launch, .forge-ui-activity-layout[data-phone]) > .forge-ui-activity-bar {
+  box-sizing: border-box;
+  order: 99;
+  display: flex;
+  flex: none;
+  flex-direction: row;
+  gap: 0;
+  inline-size: min(94%, 30rem);
+  margin: 6px auto 0;
+  padding: 5px;
+  overflow: auto hidden;
+  overscroll-behavior-inline: contain;
+  scroll-snap-type: x proximity;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--forge-raised) 90%, var(--forge-chrome));
+  box-shadow: 0 3px 16px #0002;
+}
+
+:is(.forge-phone-launch, [data-phone]) .forge-ui-activity-button {
+  display: flex;
+  flex: 1 0 max(68px, 25%);
+  flex-direction: column;
+  justify-content: center;
+  align-items: center;
+  gap: 3px;
+  block-size: 56px;
+  border-radius: 999px;
+  scroll-snap-align: start;
+  font-size: 12px;
+  white-space: nowrap;
+}
+
+:is(.forge-phone-launch, [data-phone]) .forge-ui-activity-button[aria-pressed="true"] {
+  background: color-mix(in srgb, currentColor 12%, transparent);
+  font-weight: 600;
+}
+
+:is(.forge-phone-launch, [data-phone]) .forge-ui-activity-button[aria-pressed="true"] svg {
+  color: var(--semantic-color-background-fill-selected);
+}
+
+:is(.forge-phone-launch, [data-phone]) .forge-ui-activity-button::before { display: none; }
+
+/* Let the composer and list search use the whole resized visual viewport. */
+[data-coding-app="phone"] > main:has(:is(input, textarea, [contenteditable="true"]):focus) > .forge-phone-launch,
+.forge-ui-activity-layout[data-phone]:has(:is(input, textarea, [contenteditable="true"]):focus) > nav {
+  display: none;
+}

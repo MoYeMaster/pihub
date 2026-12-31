@@ -2,7 +2,7 @@ name: Android test APK
 on:
   push:
     branches: [feat/mobile-console]
-    paths: ['apps/android/**', '.github/workflows/android-test.yml']
+    paths: ['apps/android/**', '.github/workflows/android-test.yml', 'extensions/forge/ui/**', 'apps/roam/test/forge-phone.test.ts']
   workflow_dispatch:
 permissions:
   contents: read
@@ -36,3 +36,23 @@ jobs:
           name: PigHub-Android-test
           path: apps/android/build/PigHub-test.apk
           if-no-files-found: error
+
+  console:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020
+        with:
+          node-version: '26.15.1'
+      - run: npm ci --ignore-scripts
+      - run: npm run hydrate:model-data && npm run build:offline
+      - name: Check the Roam host, sign-in and Forge phone controls
+        working-directory: apps/roam
+        env:
+          PI_ROAM_BROWSER_TESTS: '1'
+        run: |
+          export CHROMIUM_BIN="$(command -v google-chrome)"
+          npm test -- --concurrency 1 test/server-listen-host.test.ts plugins/sign-in/test/device-link.test.ts plugins/sign-in/test/link-page.test.ts test/forge-phone.test.ts test/forge-rail-layout.test.ts
