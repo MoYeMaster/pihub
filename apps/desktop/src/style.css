@@ -9,8 +9,9 @@
 	--muted: light-dark(#616873, #adb1ba);
 	--line: light-dark(#e1e4e8, #37393e);
 	--hover: light-dark(#e7eaee, #34373c);
-	--active: light-dark(#edf3fc, #252f41);
-	--accent: light-dark(#245ea6, #94c3ff);
+	/* PigHub's pinks, the same accent the page uses (apps/roam/src/web/page.css). */
+	--active: light-dark(#fdebf3, #3d1b2c);
+	--accent: light-dark(#c22a67, #ffa1d0);
 	--success: light-dark(#177645, #76dba4);
 	--error: light-dark(#b5232b, #ff979b);
 	font-variant-numeric: var(--forge-numbers);

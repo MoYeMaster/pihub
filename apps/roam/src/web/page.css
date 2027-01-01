@@ -42,3 +42,82 @@
 	font: var(--semantic-typography-ui-secondary);
 	pointer-events: none;
 }
+
+/* PigHub's colours, over the pi brand's cerulian blue: the logo's pinks as the page's accent (links, information,
+ * focus rings, primary fills, selected controls) and its three symbol colours for the logo tokens. Unlayered and after
+ * the brand's tokens, so they win; the three scopes the tokens use are repeated so a chosen theme holds. The light
+ * pink is dark enough for link text on the light canvas and for white text on it; the dark one is the logo's rose
+ * lightened for the dark canvas. */
+:root {
+	--semantic-color-background-fill-primary: #c22a67;
+	--semantic-color-background-fill-primary-active: #921b49;
+	--semantic-color-background-fill-primary-hover: #ab2158;
+	--semantic-color-background-fill-primary-information: #c22a67;
+	--semantic-color-background-fill-primary-information-active: #921b49;
+	--semantic-color-background-fill-primary-information-hover: #ab2158;
+	--semantic-color-background-fill-secondary-information: #fdebf3;
+	--semantic-color-background-fill-secondary-information-active: #f5c4db;
+	--semantic-color-background-fill-secondary-information-hover: #fad9e8;
+	--semantic-color-background-fill-selected: #c22a67;
+	--semantic-color-background-fill-selected-active: #921b49;
+	--semantic-color-background-fill-selected-hover: #ab2158;
+	--semantic-color-border-information: #d13c79;
+	--semantic-color-focus-halo: rgb(194 42 103 / 0.35);
+	--semantic-color-focus-ring: #c22a67;
+	--semantic-color-logo-symbol-1: #ff94c4;
+	--semantic-color-logo-symbol-2: #f7a29d;
+	--semantic-color-logo-symbol-3: #ffb7dc;
+	--semantic-color-text-information: #c22a67;
+	--semantic-color-text-link: #c22a67;
+	--semantic-color-text-on-secondary-fill-information: #c22a67;
+}
+
+@media (prefers-color-scheme: dark) {
+	:root:not([data-color-scheme]) {
+		--semantic-color-background-fill-primary: #c22a67;
+		--semantic-color-background-fill-primary-active: #e0508f;
+		--semantic-color-background-fill-primary-hover: #d13c79;
+		--semantic-color-background-fill-primary-information: #c22a67;
+		--semantic-color-background-fill-primary-information-active: #e0508f;
+		--semantic-color-background-fill-primary-information-hover: #d13c79;
+		--semantic-color-background-fill-secondary-information: #3d1b2c;
+		--semantic-color-background-fill-secondary-information-active: #592a40;
+		--semantic-color-background-fill-secondary-information-hover: #4a2236;
+		--semantic-color-background-fill-selected: #c22a67;
+		--semantic-color-background-fill-selected-active: #e0508f;
+		--semantic-color-background-fill-selected-hover: #d13c79;
+		--semantic-color-border-information: #f174ab;
+		--semantic-color-focus-halo: rgb(255 161 208 / 0.5);
+		--semantic-color-focus-ring: #f174ab;
+		--semantic-color-logo-symbol-1: #ff94c4;
+		--semantic-color-logo-symbol-2: #f7a29d;
+		--semantic-color-logo-symbol-3: #ffb7dc;
+		--semantic-color-text-information: #ffa1d0;
+		--semantic-color-text-link: #ffa1d0;
+		--semantic-color-text-on-secondary-fill-information: #ffc4e2;
+	}
+}
+
+:root[data-color-scheme="dark"] {
+	--semantic-color-background-fill-primary: #c22a67;
+	--semantic-color-background-fill-primary-active: #e0508f;
+	--semantic-color-background-fill-primary-hover: #d13c79;
+	--semantic-color-background-fill-primary-information: #c22a67;
+	--semantic-color-background-fill-primary-information-active: #e0508f;
+	--semantic-color-background-fill-primary-information-hover: #d13c79;
+	--semantic-color-background-fill-secondary-information: #3d1b2c;
+	--semantic-color-background-fill-secondary-information-active: #592a40;
+	--semantic-color-background-fill-secondary-information-hover: #4a2236;
+	--semantic-color-background-fill-selected: #c22a67;
+	--semantic-color-background-fill-selected-active: #e0508f;
+	--semantic-color-background-fill-selected-hover: #d13c79;
+	--semantic-color-border-information: #f174ab;
+	--semantic-color-focus-halo: rgb(255 161 208 / 0.5);
+	--semantic-color-focus-ring: #f174ab;
+	--semantic-color-logo-symbol-1: #ff94c4;
+	--semantic-color-logo-symbol-2: #f7a29d;
+	--semantic-color-logo-symbol-3: #ffb7dc;
+	--semantic-color-text-information: #ffa1d0;
+	--semantic-color-text-link: #ffa1d0;
+	--semantic-color-text-on-secondary-fill-information: #ffc4e2;
+}

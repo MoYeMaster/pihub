@@ -1,10 +1,9 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE svg PUBLIC "-//W3C//DTD SVG 1.1//EN" "http://www.w3.org/Graphics/SVG/1.1/DTD/svg11.dtd">
-<!-- The Pi logo's monochrome mark (Elanor's logos package, packages/logos/sources/pi/mark-monochrome.svg) as a custom
-symbol for the window bar's Home (PageHistory.swift): its geometry unchanged, centred on the cap height as square.fill
-is, and scaled to 74.8 units (one grid unit 18.7), about square.fill's height, with margins of 4.675 units. The bar
-draws that 16 points tall at whole points, each cell 4 points, so the pixel mark stays sharp at 1x and 2x (measured;
-72 units drew it 15.4 points tall, every edge blurred). The same artwork in every variant: the mark has no weights. -->
+<!-- The PigHub mark (the pixel pi with pig ears, snout and eyes: apps/roam/src/api/v1/web/pi-mark.ts) as a custom
+symbol for the window bar's Home (PageHistory.swift): centred on the cap height as square.fill is, scaled to one grid
+unit 18.7 units, the 4 x 4.25 grid with margins of 4.675 units. The bar draws that 16 points tall at whole points, each
+cell 4 points, so the pixel mark stays sharp at 1x and 2x. The same artwork in every variant: the mark has no weights. -->
 <svg version="1.1" xmlns="http://www.w3.org/2000/svg" width="3300" height="2200">
  <g id="Notes">
   <rect height="2200" id="artboard" style="fill:white;opacity:1" width="3300" x="0" y="0"/>
@@ -27,16 +26,13 @@ draws that 16 points tall at whole points, each cell 4 points, so the pixel mark
  </g>
  <g id="Symbols">
   <g id="Black-S" transform="matrix(1 0 0 1 2891.325 696)">
-   <path d="M60.775 -35.5H42.075V-54.2H23.375V-35.5H42.075V-16.8H23.375V1.9H4.675V-72.9H60.775V-35.5Z"/>
-   <path d="M79.475 1.9H60.775V-35.5H79.475V1.9Z"/>
+   <path d="M9.35 -75.2375H23.375V-70.5625H9.35V-75.2375ZM42.075 -75.2375H56.1V-70.5625H42.075V-75.2375ZM4.675 -70.5625H60.775V-51.8625H4.675V-70.5625ZM42.075 -51.8625H60.775V-33.1625H42.075V-51.8625ZM4.675 -51.8625H23.375V4.2375H4.675V-51.8625ZM23.375 -33.1625H42.075V-14.4625H23.375V-33.1625ZM60.775 -33.1625H79.475V4.2375H60.775V-33.1625ZM9.35 -68.225H14.025V-63.55H9.35V-68.225ZM51.425 -68.225H56.1V-63.55H51.425V-68.225ZM23.375 -58.875H42.075V-54.2H23.375V-58.875ZM25.7125 -61.2125H39.7375V-51.8625H25.7125V-61.2125ZM28.6344 -58.875H32.1406V-54.2H28.6344V-58.875ZM33.3094 -58.875H36.8156V-54.2H33.3094V-58.875Z"/>
   </g>
   <g id="Regular-S" transform="matrix(1 0 0 1 1407.765 696)">
-   <path d="M60.775 -35.5H42.075V-54.2H23.375V-35.5H42.075V-16.8H23.375V1.9H4.675V-72.9H60.775V-35.5Z"/>
-   <path d="M79.475 1.9H60.775V-35.5H79.475V1.9Z"/>
+   <path d="M9.35 -75.2375H23.375V-70.5625H9.35V-75.2375ZM42.075 -75.2375H56.1V-70.5625H42.075V-75.2375ZM4.675 -70.5625H60.775V-51.8625H4.675V-70.5625ZM42.075 -51.8625H60.775V-33.1625H42.075V-51.8625ZM4.675 -51.8625H23.375V4.2375H4.675V-51.8625ZM23.375 -33.1625H42.075V-14.4625H23.375V-33.1625ZM60.775 -33.1625H79.475V4.2375H60.775V-33.1625ZM9.35 -68.225H14.025V-63.55H9.35V-68.225ZM51.425 -68.225H56.1V-63.55H51.425V-68.225ZM23.375 -58.875H42.075V-54.2H23.375V-58.875ZM25.7125 -61.2125H39.7375V-51.8625H25.7125V-61.2125ZM28.6344 -58.875H32.1406V-54.2H28.6344V-58.875ZM33.3094 -58.875H36.8156V-54.2H33.3094V-58.875Z"/>
   </g>
   <g id="Ultralight-S" transform="matrix(1 0 0 1 517.636 696)">
-   <path d="M60.775 -35.5H42.075V-54.2H23.375V-35.5H42.075V-16.8H23.375V1.9H4.675V-72.9H60.775V-35.5Z"/>
-   <path d="M79.475 1.9H60.775V-35.5H79.475V1.9Z"/>
+   <path d="M9.35 -75.2375H23.375V-70.5625H9.35V-75.2375ZM42.075 -75.2375H56.1V-70.5625H42.075V-75.2375ZM4.675 -70.5625H60.775V-51.8625H4.675V-70.5625ZM42.075 -51.8625H60.775V-33.1625H42.075V-51.8625ZM4.675 -51.8625H23.375V4.2375H4.675V-51.8625ZM23.375 -33.1625H42.075V-14.4625H23.375V-33.1625ZM60.775 -33.1625H79.475V4.2375H60.775V-33.1625ZM9.35 -68.225H14.025V-63.55H9.35V-68.225ZM51.425 -68.225H56.1V-63.55H51.425V-68.225ZM23.375 -58.875H42.075V-54.2H23.375V-58.875ZM25.7125 -61.2125H39.7375V-51.8625H25.7125V-61.2125ZM28.6344 -58.875H32.1406V-54.2H28.6344V-58.875ZM33.3094 -58.875H36.8156V-54.2H33.3094V-58.875Z"/>
   </g>
  </g>
 </svg>
