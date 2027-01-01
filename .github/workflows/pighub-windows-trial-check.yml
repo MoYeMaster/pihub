@@ -1,0 +1,72 @@
+name: PigHub Windows trial package validation
+on:
+  push:
+    branches: [trial/windows-release-20270101]
+    paths: ['.github/workflows/pighub-windows-trial-check.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  check:
+    runs-on: windows-2025
+    timeout-minutes: 15
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: PigHub-server-win-x64-trial
+          path: ${{ runner.temp }}/original
+          run-id: 53135285822
+          github-token: ${{ github.token }}
+      - name: Measure archive contributions
+        shell: pwsh
+        run: |
+          Add-Type -AssemblyName System.IO.Compression.FileSystem
+          $zip = [System.IO.Compression.ZipFile]::OpenRead("$env:RUNNER_TEMP\original\PigHub-Server-win-x64.zip")
+          $groups = $zip.Entries | Group-Object {
+             $path = $_.FullName.Replace('\','/')
+             if ($path.StartsWith('node_modules/@earendil-works/pi-roam/dist/')) {'Roam compiled dist'}
+             elseif ($path.StartsWith('node_modules/@earendil-works/pi-roam/')) {'Roam other shipped files'}
+             elseif ($path.StartsWith('node_modules/@earendil-works/pi-env/bin/')) {'Windows native daemon'}
+             elseif ($path.StartsWith('extensions/')) {
+               if ($path -match '/node_modules/') {'Extension npm dependencies'} else {'Forge/Pigdev plugin source'}
+             } elseif ($path.StartsWith('node_modules/')) {'Roam other production dependencies'} else {'Launcher and metadata'}
+          }
+          $groups | ForEach-Object {
+            [pscustomobject]@{ category=$_.Name; bytes=($_.Group|Measure-Object Length -Sum).Sum; compressed_bytes=($_.Group|Measure-Object CompressedLength -Sum).Sum; entries=$_.Count }
+          } | ConvertTo-Json
+          $zip.Dispose()
+      - name: Diagnose the shared plugin source
+        shell: pwsh
+        run: |
+          $base = "$env:RUNNER_TEMP\original"
+          $extract = "$env:RUNNER_TEMP\pighub-package"
+          7z x "$base\PigHub-Server-win-x64.zip" "-o$extract" | Out-Null
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          7z x "$base\PigHub-Node-26.15.1-win-x64.zip" "-o$extract" | Out-Null
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $cli = "$extract\pi-roam.cmd"
+          function safe-log($file) {
+            Get-Content $file | ForEach-Object { $_ -replace 'https?://[^\s"<>]+','[URL]' }
+          }
+          $fixture = "$env:RUNNER_TEMP\fixture-shared"
+          try {
+            & $cli --dir $fixture --port 0 *> "$base\start.log"
+            if ($LASTEXITCODE -ne 0) { throw 'Isolated server start failed' }
+            & $cli plugin check "$extract\extensions" --json *> "$base\check.log"
+            safe-log "$base\check.log"
+            & $cli plugin install "$extract\extensions" --dir $fixture --yes *> "$base\install.log"
+            $code=$LASTEXITCODE
+            Write-Output "Shared source install exit: $code"
+            safe-log "$base\install.log"
+            if ($code -ne 0) { throw 'shared source install failed' }
+            foreach ($name in @('ui','git','usage','explorer','space','preview')) {
+              & $cli plugin install "$extract\extensions\forge\$name" --dir $fixture --yes *> "$base\plugin-$name.log"
+              if ($LASTEXITCODE -ne 0) { safe-log "$base\plugin-$name.log"; throw "plugin install $name failed" }
+              Write-Output "Installed forge.$name"
+            }
+            & $cli plugin list --dir $fixture --json *> "$base\list.log"
+            safe-log "$base\list.log"
+          } finally {
+            & $cli stop --dir $fixture *> $null
+          }
