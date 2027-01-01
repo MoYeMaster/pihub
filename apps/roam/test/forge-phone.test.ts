@@ -76,6 +76,8 @@ it(
 			await browser.click(`${drawer} [data-forge-activity="items"]`);
 			await browser.click(`${drawer} .forge-ui-project-items a[data-coding-row="${deployFix}"]`);
 			await visible('.forge-phone-tabs [data-forge-project-tab="session"] [data-composer]');
+			await visible('.forge-phone-view-tools [aria-label="会话视图"]');
+			await browser.wait(`document.querySelector('${drawer} .forge-ui-foot')?.getClientRects().length === 0`);
 			await browser.type(".forge-phone-tabs [data-message]", "mobile draft");
 			await browser.size({ ...PHONE, height: 480 });
 			await browser.wait(`innerHeight === 480 && !document.querySelector('${drawer} nav').getClientRects().length`);

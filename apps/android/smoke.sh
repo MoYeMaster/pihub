@@ -46,6 +46,18 @@ tap() {
 }
 screen
 grep -q 'PigHub  /  连接电脑' "$RUNNER_TEMP/pighub.xml"
+grep -q '扫描配对二维码' "$RUNNER_TEMP/pighub.xml"
+# Permission denial must not strand the user: the scanner has a manual-input fallback.
+tap 'text="扫描配对二维码"'
+screen
+adb shell input keyevent KEYCODE_BACK
+screen
+# A dismissed permission dialog still leaves the scanner's explicit manual fallback.
+if grep -q '取消，手动输入' "$RUNNER_TEMP/pighub.xml"; then
+  tap 'text="取消，手动输入"'
+  screen
+fi
+grep -q '扫描配对二维码' "$RUNNER_TEMP/pighub.xml"
 tap 'class="android.widget.EditText"'
 adb shell input text 'https://127.0.0.1:18799'
 if adb shell dumpsys input_method | grep 'mInputShown=true' >/dev/null; then

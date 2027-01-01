@@ -1,7 +1,7 @@
 name: Android test APK
 on:
   push:
-    branches: [feat/mobile-console]
+    branches: [feat/mobile-console, feat/android-pairing-ui]
     paths: ['apps/android/**', '.github/workflows/android-test.yml', 'extensions/forge/ui/**', 'apps/roam/test/forge-phone.test.ts']
   workflow_dispatch:
 permissions:

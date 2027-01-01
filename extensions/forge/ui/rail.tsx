@@ -6,15 +6,15 @@ import { Project } from "@earendil-works/pi-roam/v1/coding";
 import { SessionWorkspace } from "@earendil-works/pi-roam/v1/sessions";
 import {
   AddIcon, AppsIcon, ChatBubbleIcon, ChevronLeftIcon, ChevronRightIcon, DockToRightIcon, EditIcon, FolderIcon, FolderOpenIcon, InboxIcon, KeyboardArrowDownIcon,
-  ErrorLine, Menu, PiMark, RefreshIcon, SettingsIcon, SheetFrame, createPortal, homePath, useLinkHref, useLinks,
-  useAction, useHeld, useMessageText, useNarrowViewport, usePageSlot, useRegistry, useWorkspace,
+  ErrorLine, Menu, RefreshIcon, SettingsIcon, SheetFrame, createPortal, homePath, useLinkHref, useLinks,
+  useAction, useHeld, useMe, useMessageText, useNarrowViewport, usePageSlot, useRegistry, useWorkspace,
 } from "@earendil-works/pi-roam/v1/web";
 import {
-  TitleBarItem, type TitleBarViewProps, useTitleRowRegion,
+  MeModalRoute, TitleBarItem, type TitleBarViewProps, useTitleRowRegion,
 } from "@earendil-works/pi-roam/v1/web/chrome";
 import { type RailFootModel, type RailModel } from "@earendil-works/pi-roam/v1/web/coding";
 import { CommandMenuButton } from "@earendil-works/pi-roam/v1/web/commands";
-import { useRoute } from "@earendil-works/pi-roam/v1/web/kit";
+import { openModalRoute, useRoute } from "@earendil-works/pi-roam/v1/web/kit";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useState } from "react";
 import { settingsTitle, ui, useLayoutSettings } from "./settings.tsx";
 import { ActivityBar } from "./activity-bar.tsx";
@@ -399,6 +399,7 @@ export function ProjectRail({ model }: { model: RailModel }) {
 export function RailFoot({ model }: { model: RailFootModel }) {
   const { frame, inbox, settings } = model;
   const compact = frame.kind === "sidebar" && frame.collapsed;
+  const me = useMe();
   const href = useLinkHref();
   const pi = useWorkspace(PI_WORKSPACE, ["info"] as const);
   const global = pi.kind === "ready" ? pi.held.data.info.workspace : undefined;
@@ -412,7 +413,7 @@ export function RailFoot({ model }: { model: RailFootModel }) {
           </Sidebar.Trigger>
         </TitleBarItem>
       )}
-      {frame.kind === "drawer" && <button type="button" onClick={frame.close}>返回工作台</button>}
+      {frame.kind === "drawer" && <button type="button" className="forge-phone-home-back" onClick={frame.close}>返回工作台</button>}
       <div className="forge-ui-foot-shortcut"><RailShortcuts /></div>
       <div className="forge-ui-foot-actions">
         {inbox && <HoverTip text={inbox.tip}><button type="button" className="forge-ui-icon" aria-label={inbox.label}
@@ -425,12 +426,13 @@ export function RailFoot({ model }: { model: RailFootModel }) {
                 <Menu.Popup className="forge-ui-popup">
                   {global && <Menu.Item onClick={() => openSettings({ kind: "workspace", workspace: global })}>全局设置</Menu.Item>}
                   <Menu.Item onClick={openLayoutSettings}>工作台布局</Menu.Item>
+                  {me?.kind === "person" && <Menu.Item onClick={() => openModalRoute(MeModalRoute, ["another-device"])}>连接我的其他设备（扫码）</Menu.Item>}
                 </Menu.Popup>
               </Menu.Positioner>
             </Menu.Portal>
           </Menu.Root>
         )}
-        <HoverTip text="主页"><a className="forge-ui-icon" aria-label="主页" href={href(homePath([]))}><PiMark size={18} /></a></HoverTip>
+        <HoverTip text="主页"><a className="forge-ui-icon" aria-label="主页" href={href(homePath([]))}><svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round"><path d="M5 8 3 3l6 3a12 12 0 0 1 6 0l6-3-2 5a8 8 0 0 1 2 5c0 5-4 8-9 8s-9-3-9-8a8 8 0 0 1 2-5Z"/><ellipse cx="12" cy="15" rx="5" ry="3"/><path d="M10 15h.5m3 0h.5M8 11h.5m7 0h.5"/></svg></a></HoverTip>
       </div>
     </div>
   );

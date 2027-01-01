@@ -118,9 +118,29 @@ it(
 		await browser.click(disclosure);
 		await browser.wait(shown(`${disclosure}[aria-expanded="false"]`));
 		assert.equal(await other.evaluate(shown(`${disclosure}[aria-expanded="true"]`)), true);
+		await browser.reload();
+		await browser.wait(shown(`${disclosure}[aria-expanded="false"]`));
 		await browser.click(disclosure);
 		await browser.wait(shown(`${disclosure}[aria-expanded="true"]`));
+		const groupToggle = `${group} .forge-ui-file-row`;
+		await other.click(groupToggle);
+		await other.wait(shown(`${groupToggle}[aria-expanded="false"]`));
+		assert.equal(await browser.evaluate(shown(`${groupToggle}[aria-expanded="true"]`)), true);
+		await other.reload();
+		await other.wait(shown(`${groupToggle}[aria-expanded="false"]`));
+		await other.click(groupToggle);
+		await other.wait(shown(`${groupToggle}[aria-expanded="true"]`));
 
+		await other.click('.forge-ui-foot [aria-label="设置"]');
+		await other.wait(
+			`Array.from(document.querySelectorAll('[role="menuitem"]')).some((e) => e.textContent.includes('连接我的其他设备'))`,
+		);
+		await other.evaluate(
+			`Array.from(document.querySelectorAll('[role="menuitem"]')).find((e) => e.textContent.includes('连接我的其他设备')).click()`,
+		);
+		await other.wait(shown("[data-another-device]"));
+		await other.back();
+		await other.wait(`!(${shown("[data-another-device]")})`);
 		await other.click('[aria-label="切换项目"]');
 		await other.wait(
 			`Array.from(document.querySelectorAll('[role="menuitem"]')).some((e) => e.textContent.includes('打开项目'))`,

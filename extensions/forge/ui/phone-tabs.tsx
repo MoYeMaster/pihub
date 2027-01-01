@@ -13,6 +13,7 @@ export function PhoneTabs({ workspace, existing, zone, show }: {
 }) {
   const session = useProjectTabs(workspace, "session");
   const files = useProjectTabs(workspace, "workspace");
+  const [viewTools, setViewTools] = useState<HTMLSpanElement | null>(null);
   const [saveTarget, setSaveTarget] = useState<HTMLSpanElement | null>(null);
   const current = zone === "session" ? session : files;
   useEffect(() => {
@@ -36,10 +37,11 @@ export function PhoneTabs({ workspace, existing, zone, show }: {
                 select: (id) => { tabs.select(id); show(side); } }} />;
           })}
         </TabStrip>
+        <span className="forge-phone-view-tools" ref={setViewTools} />
         <span ref={setSaveTarget} />
       </div>
-      <ProjectTabPanels tabs={session} workspace={workspace} zone="session" hidden={zone !== "session"} saveTarget={saveTarget} />
-      <ProjectTabPanels tabs={files} workspace={workspace} zone="workspace" hidden={zone !== "workspace"} saveTarget={saveTarget} />
+      <ProjectTabPanels tabs={session} workspace={workspace} zone="session" hidden={zone !== "session"} viewTools={viewTools} saveTarget={saveTarget} />
+      <ProjectTabPanels tabs={files} workspace={workspace} zone="workspace" hidden={zone !== "workspace"} viewTools={viewTools} saveTarget={saveTarget} />
     </div>
   </>;
 }

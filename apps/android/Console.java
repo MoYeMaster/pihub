@@ -3,6 +3,7 @@ package io.pighub.console;
 import android.app.Activity;
 import android.app.AlertDialog;
 import android.content.SharedPreferences;
+import android.content.Intent;
 import android.graphics.Insets;
 import android.os.Build;
 import android.os.Bundle;
@@ -22,13 +23,13 @@ import android.widget.LinearLayout;
 import android.widget.ProgressBar;
 import android.widget.ScrollView;
 import android.widget.TextView;
-import java.net.URI;
 
 public final class Console extends Activity {
     private WebView page;
     private LinearLayout root;
     private SharedPreferences preferences;
     private String origin;
+    private static final int SCAN_PAIRING = 2;
 
     @Override public void onCreate(Bundle saved) {
         super.onCreate(saved);
@@ -70,7 +71,7 @@ public final class Console extends Activity {
         title.setTextSize(24);
         form.addView(title);
         TextView hint = new TextView(this);
-        hint.setText("输入受信任的 Roam HTTPS 地址，首次连接请粘贴电脑生成的一次性登录链接。仅记住站点地址。");
+        hint.setText("电脑端选择「连接我的其他设备」生成二维码，首次扫码配对。也可粘贴原生一次性登录链接或手动输入受信任的 HTTPS 地址。");
         form.addView(hint);
         EditText input = new EditText(this);
         input.setSingleLine();
@@ -82,18 +83,18 @@ public final class Console extends Activity {
         input.setText(preferences.getString("origin", ""));
         input.setSelectAllOnFocus(true);
         form.addView(input);
+        form.addView(button("扫描配对二维码", v ->
+            startActivityForResult(new Intent(this, PairingScanner.class), SCAN_PAIRING)));
         form.addView(button("连接", v -> {
             String address = input.getText().toString().trim();
-            origin = site(address);
-            if (origin == null) {
+            if (PairingLink.site(address) == null) {
                 input.setError("请输入完整的 HTTPS 地址，不能含用户名或密码");
                 return;
             }
             input.setText("");
-            preferences.edit().putString("origin", origin).apply();
             getSystemService(android.view.inputmethod.InputMethodManager.class)
                 .hideSoftInputFromWindow(input.getWindowToken(), 0);
-            connect(address);
+            beginConnection(address);
         }));
         form.addView(button("清除所有站点登录和本地数据", v ->
             new AlertDialog.Builder(this).setMessage("所有实例将退出登录，本地草稿可能丢失。")
@@ -107,17 +108,25 @@ public final class Console extends Activity {
                 }).show()));
     }
 
-    static String site(String address) {
-        try {
-            URI uri = URI.create(address);
-            int port = uri.getPort();
-            if (!"https".equalsIgnoreCase(uri.getScheme()) || uri.getHost() == null ||
-                uri.getRawUserInfo() != null || port == 0 || port > 65535) return null;
-            return "https://" + uri.getHost().toLowerCase(java.util.Locale.ROOT) +
-                (port == -1 || port == 443 ? "" : ":" + port);
-        } catch (IllegalArgumentException invalid) {
-            return null;
-        }
+    @Override protected void onActivityResult(int request, int result, Intent data) {
+        super.onActivityResult(request, result, data);
+        if (request != SCAN_PAIRING || result != RESULT_OK || data == null) return;
+        String link = data.getStringExtra("link");
+        String kind = PairingLink.kind(link);
+        if (kind == null) return;
+        // A scanned code is untrusted until the person recognizes the server. Never display its secret.
+        new AlertDialog.Builder(this)
+            .setTitle(kind.equals("device") ? "连接我的其他设备" : "加入其他用户邀请")
+            .setMessage("确认这是你要连接的 PigHub 服务器：\n" + PairingLink.site(link))
+            .setNegativeButton("取消", null)
+            .setPositiveButton("连接", (dialog, which) -> beginConnection(link))
+            .show();
+    }
+
+    private void beginConnection(String address) {
+        origin = PairingLink.site(address);
+        preferences.edit().putString("origin", origin).apply();
+        connect(address);
     }
 
     private void connect(String address) {
@@ -131,26 +140,34 @@ public final class Console extends Activity {
         settings.setDomStorageEnabled(true);
         settings.setJavaScriptEnabled(true);
         CookieManager.getInstance().setAcceptThirdPartyCookies(web, false);
-        Button instance = button(origin + "   ·   切换实例", v ->
-            new AlertDialog.Builder(this).setMessage("离开当前实例？未保存的修改可能丢失。")
-                .setNegativeButton("取消", null).setPositiveButton("离开", (d, i) -> configure()).show());
+        Button instance = button("PigHub   ·   实例 ▾", v ->
+            new AlertDialog.Builder(this).setTitle("当前实例").setMessage(origin)
+                .setNeutralButton("刷新", (dialog, item) -> web.reload())
+                .setNegativeButton("关闭", null).setPositiveButton("切换实例", (dialog, item) ->
+                    new AlertDialog.Builder(this).setMessage("离开当前实例？未保存的修改可能丢失。")
+                        .setNegativeButton("取消", null).setPositiveButton("离开", (d, i) -> configure()).show())
+                .show());
+        instance.setMinHeight(0);
+        instance.setMinimumHeight(0);
+        instance.setPadding(0, 0, 0, 0);
+        instance.setTextSize(13);
         instance.setSingleLine();
         instance.setAllCaps(false);
-        root.addView(instance);
+        root.addView(instance, new LinearLayout.LayoutParams(-1, Math.round(40 * getResources().getDisplayMetrics().density)));
         ProgressBar loading = new ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal);
         loading.setIndeterminate(true);
-        root.addView(loading);
+        root.addView(loading, new LinearLayout.LayoutParams(-1, Math.round(3 * getResources().getDisplayMetrics().density)));
         Button retry = button("无法加载，请检查网络、地址和证书后重连", v -> web.reload());
         retry.setVisibility(View.GONE);
         root.addView(retry);
         root.addView(web, new LinearLayout.LayoutParams(-1, 0, 1));
         web.setWebViewClient(new WebViewClient() {
             @Override public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
-                return request.isForMainFrame() && !origin.equals(site(request.getUrl().toString()));
+                return request.isForMainFrame() && !origin.equals(PairingLink.site(request.getUrl().toString()));
             }
 
             @Override public void onPageStarted(WebView view, String url, android.graphics.Bitmap icon) {
-                if (!origin.equals(site(url))) {
+                if (!origin.equals(PairingLink.site(url))) {
                     view.stopLoading();
                     retry.setVisibility(View.VISIBLE);
                     return;
