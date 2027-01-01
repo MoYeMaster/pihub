@@ -1,0 +1,9 @@
+<network-security-config>
+    <!-- Local HTTPS proxies often use a private CA installed by the device owner. -->
+    <base-config cleartextTrafficPermitted="false">
+        <trust-anchors>
+            <certificates src="system" />
+            <certificates src="user" />
+        </trust-anchors>
+    </base-config>
+</network-security-config>

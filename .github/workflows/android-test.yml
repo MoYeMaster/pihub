@@ -1,0 +1,62 @@
+name: Android test APK
+on:
+  push:
+    branches: [feat/mobile-console]
+    paths: ['apps/android/**', '.github/workflows/android-test.yml', 'extensions/forge/ui/**', 'apps/roam/test/forge-phone.test.ts']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  apk:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Prepare Android SDK
+        run: |
+          if [[ -x "$ANDROID_HOME/build-tools/35.0.0/d8" && -f "$ANDROID_HOME/platforms/android-35/android.jar" ]]; then
+            exit 0
+          fi
+          cd "$RUNNER_TEMP"
+          for file in build-tools_r35_linux.zip platform-35_r02.zip; do
+            curl -fsSL --retry 3 "https://dl.google.com/android/repository/$file" -o "$file"
+          done
+          echo "bd3a4966912eb8b30ed0d00b0cda6b6543b949d5ffe00bea54c04c81e1561d88  build-tools_r35_linux.zip" | sha256sum -c
+          echo "0988cacad01b38a18a47bac14a0695f246bc76c1b06c0eeb8eb0dc825ab0c8e0  platform-35_r02.zip" | sha256sum -c
+          mkdir -p sdk/build-tools sdk/platforms
+          unzip -q build-tools_r35_linux.zip
+          unzip -q platform-35_r02.zip
+          mv android-15 sdk/build-tools/35.0.0
+          mv android-35 sdk/platforms/
+          echo "ANDROID_HOME=$RUNNER_TEMP/sdk" >> "$GITHUB_ENV"
+      - run: bash apps/android/build.sh
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: PigHub-Android-test
+          path: apps/android/build/PigHub-test.apk
+          if-no-files-found: error
+
+      - name: Launch the test APK on an Android emulator
+        timeout-minutes: 10
+        run: bash apps/android/smoke.sh
+
+  console:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020
+        with:
+          node-version: '26.15.1'
+      - run: npm ci --ignore-scripts
+      - run: npm run hydrate:model-data && npm run build:offline
+      - name: Check the Roam host, sign-in and Forge phone controls
+        working-directory: apps/roam
+        env:
+          PI_ROAM_BROWSER_TESTS: '1'
+        run: |
+          export CHROMIUM_BIN="$(command -v google-chrome)"
+          npm test -- --concurrency 1 test/server-listen-host.test.ts plugins/sign-in/test/device-link.test.ts plugins/sign-in/test/link-page.test.ts test/forge-phone.test.ts test/forge-rail-layout.test.ts

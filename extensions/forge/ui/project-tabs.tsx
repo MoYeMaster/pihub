@@ -39,6 +39,9 @@ const RestorableTab = union([
   obj({ ...tabFields, kind: lit("file"), machine: MachineId, path: str(), diff: opt(bool()) }),
 ]);
 
+// The phone shows a single zone. Keep this choice out of the stored desktop zoom.
+export const PhoneZone = ui.pageSlot<DockZone | null>("phone-zone", { initial: null });
+
 const ProjectTabs = ui.pageSlot("project-tabs", {
   initial: { tabs: [] as ProjectTab[], active: null as string | null },
   stored: {
@@ -89,6 +92,10 @@ function openProjectTab(host: ReturnType<typeof useHost>, workspace: WorkspaceId
     if (tab.kind === "terminal") return { tabs: state.tabs.map((item) => item === existing ? tab : item), active: tab.id };
     return existing.id === state.active ? state : { ...state, active: existing.id };
   });
+  if (window.matchMedia("(width < 48rem)").matches) {
+    slotOf(host, PhoneZone, workspace ?? "").set(remote ? other : preferred);
+    return;
+  }
   if (remote) {
     const zoom = dockZoomOf(host, workspace);
     if (zoom.read() !== null) zoom.set(other);
