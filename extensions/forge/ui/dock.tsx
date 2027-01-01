@@ -406,7 +406,7 @@ function EmbeddedSessionDock({ session, panes, focused, viewTools, zone }: PaneL
   </div>;
 }
 
-function SessionViewMenu() {
+export function SessionViewMenu() {
   const tabs = useSessionTabs();
   const iconOf = useKindIcon();
   if (!tabs) return null;
@@ -422,8 +422,8 @@ function SessionViewMenu() {
         <Menu.Popup className="forge-ui-popup forge-ui-tab-overflow-menu" data-forge-session-views="">
           <Menu.Group>
             <Menu.GroupLabel>已打开</Menu.GroupLabel>
-            {tabs.views.map(({ pane, title, icon: Icon = ChatBubbleIcon, shown }) =>
-              <Menu.Item key={pane} icon={<Icon />} data-current={shown || undefined} onClick={() => tabs.show(pane)}>{title}</Menu.Item>)}
+            {tabs.views.map(({ pane, title, icon: Icon = ChatBubbleIcon, shown, unseen }) =>
+              <Menu.Item key={pane} icon={<Icon />} data-current={shown || undefined} onClick={() => tabs.show(pane)}>{title}{unseen && <span aria-label="未查看"> · 未查看</span>}</Menu.Item>)}
             {current?.closable && <Menu.Item icon={<CloseIcon />} onClick={() => tabs.close([current.pane])}>关闭当前视图</Menu.Item>}
             {current?.pending && <Menu.Item onClick={() => tabs.keep(current.pane)}>保留当前视图</Menu.Item>}
           </Menu.Group>

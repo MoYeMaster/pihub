@@ -1,7 +1,7 @@
 import { collectedByKey, defineFacet, Translations } from "@earendil-works/pi-roam/v1";
 import { Components, FolderOpenIcon, componentOf, pageHold } from "@earendil-works/pi-roam/v1/web";
 import { TitleBarView } from "@earendil-works/pi-roam/v1/web/chrome";
-import { RailFootView, RailView } from "@earendil-works/pi-roam/v1/web/coding";
+import { RailFootView, RailView, SessionStripView } from "@earendil-works/pi-roam/v1/web/coding";
 import { modalRouteView } from "@earendil-works/pi-roam/v1/web/kit";
 import { PaneLayout } from "@earendil-works/pi-roam/v1/web/layout";
 import { preferenceSection } from "@earendil-works/pi-roam/v1/web/preferences";
@@ -12,6 +12,7 @@ import { createFeedback } from "./feedback.tsx";
 import { FeedbackService, TooltipView, NewTabKinds, PanelState, ProjectGitUi, RailShortcutItems, RegionMenuActions, SidebarMenuActions, SidebarSections, TabActions } from "./contract.web.ts";
 import { PageContextMenu } from "./context-menu.tsx";
 import { Dock } from "./dock.tsx";
+import { PhoneSessionStrip } from "./phone-tabs.tsx";
 import { WithGitWorkbench } from "./git-workbench.tsx";
 import { DialogCloseButtons } from "./dialog-close.tsx";
 import { ExplorerLocationBrowse } from "./location-browse.tsx";
@@ -62,6 +63,7 @@ export default defineFacet((host, self) => {
     componentOf(RailView, (props) => useContext(EmbeddedUtility) ? null : <WithGitWorkbench><ProjectRail {...props} /></WithGitWorkbench>, { replaces: true }),
     componentOf(RailFootView, (props) => useContext(EmbeddedUtility) ? null : <RailFoot {...props} />, { replaces: true }),
     componentOf(PaneLayout, (props) => <WithGitWorkbench><Dock {...props} /></WithGitWorkbench>, { replaces: true }),
+    componentOf(SessionStripView, PhoneSessionStrip, { replaces: true }),
   ]);
   self.contribute(Translations, settingsTitle.translations);
   modalRouteView(self, { id: settingsModal, route: settingsRoute, component: (props: ComponentProps<typeof SettingsDialog>) => <WithGitWorkbench><SettingsDialog {...props} /></WithGitWorkbench> });

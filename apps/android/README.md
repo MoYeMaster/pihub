@@ -16,7 +16,7 @@ pi.home.arpa {
 }
 ```
 
-5. 在电脑的 Your settings → Sign-ins and security → Sign in another device 生成一次性链接。检查它指向手机可达的 HTTPS 站点，10 分钟内把完整链接粘贴到 App。链接相当于本人权限，勿转发。以后用站点地址连接。登录状态由 Roam 在 WebView 站点存储中维护，连接设置只记住最近的源。需要撤销时在电脑 Sign-ins 中结束该登录。
+5. 电脑在 Forge 工作台左下「设置 → 连接我的其他设备（扫码）」打开 Roam 原生设备链接和二维码（或使用 Your settings → Sign-ins and security → Sign in another device）。检查二维码的站点为手机可达的 HTTPS 站点，在 10 分钟内用 App 的「扫描配对二维码」扫码，确认服务器地址；也可粘贴完整链接。相机仅在扫码界面使用，不保存照片。邀请其他用户仍需从 Roam 原生邀请入口创建用户邀请，不要与个人设备链接混用。链接相当于本人权限，勿转发。以后用站点地址连接。登录状态由 Roam 在 WebView 站点存储中维护，连接设置只记住最近的源。需要撤销时在电脑 Sign-ins 中结束该登录。
 6. App 限制主窗口跨站跳转，跨站 OAuth 流程请改用上述设备链接。网络中断后工作台由 Roam 恢复连接，首屏加载失败可点重连。切换实例会关闭当前页面，请先保存修改。
 
 ## 工作台
@@ -25,4 +25,4 @@ pi.home.arpa {
 
 ## 构建
 
-Linux 构建机安装 JDK 17 或 21、zip、Android SDK platform 35 和 build-tools 35.0.0，设置 ANDROID_HOME，在仓库根目录运行 `bash apps/android/build.sh`。输出 `apps/android/build/PigHub-test.apk`。每次测试构建使用临时签名，换包须卸载旧版并重新登录。卸载会清空本机的站点存储，先保存草稿。
+Linux 构建机安装 JDK 17 或 21、curl、zip、unzip、Android SDK platform 35 和 build-tools 35.0.0，设置 ANDROID_HOME，在仓库根目录运行 `bash apps/android/build.sh`。输出 `apps/android/build/PigHub-test.apk`。构建会下载并验证固定版本 ZXing Core 3.5.3（Apache-2.0）用于本地扫码。每次测试构建使用临时签名，换包须卸载旧版并重新登录。卸载会清空本机的站点存储，先保存草稿。

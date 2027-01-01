@@ -74,7 +74,7 @@
   gap: 0;
   inline-size: min(94%, 30rem);
   margin: 6px auto 0;
-  padding: 5px;
+  padding: 3px;
   overflow: auto hidden;
   overscroll-behavior-inline: contain;
   scroll-snap-type: x proximity;
@@ -90,7 +90,7 @@
   justify-content: center;
   align-items: center;
   gap: 3px;
-  block-size: 56px;
+  block-size: 44px;
   border-radius: 999px;
   scroll-snap-align: start;
   font-size: 12px;
@@ -113,3 +113,26 @@
 .forge-ui-activity-layout[data-phone]:has(:is(input, textarea, [contenteditable="true"]):focus) > nav {
   display: none;
 }
+
+/* The tab toolbar owns Back while viewing content; the rail owns Back only in the list. */
+[data-coding-drawer-kept]:has(.forge-phone-tabs:not([hidden])) .forge-ui-foot {
+  display: none;
+}
+.forge-phone-tools {
+  min-inline-size: 0;
+  flex: none;
+}
+.forge-phone-tools > button {
+  padding-inline: 8px;
+  font-size: 12px;
+}
+.forge-phone-tools .forge-ui-tablist {
+  flex: 1;
+  min-inline-size: 0;
+}
+.forge-phone-view-tools {
+  display: flex;
+  flex: none;
+  align-items: center;
+}
+.forge-phone-view-tools:empty { display: none; }
