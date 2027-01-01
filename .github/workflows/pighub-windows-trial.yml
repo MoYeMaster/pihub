@@ -1,0 +1,163 @@
+name: PigHub Windows x64 trial packages
+on:
+  workflow_dispatch:
+  push:
+    branches: [trial/windows-release-20270101]
+    paths: ['.github/workflows/pighub-windows-trial.yml', 'scripts/pighub-windows-trial.mjs']
+permissions:
+  contents: read
+env:
+  NODE_VERSION: '26.15.1'
+jobs:
+  server:
+    runs-on: windows-2025
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          package-manager-cache: false
+      - name: Install checkout
+        run: npm ci --ignore-scripts
+      - name: Build workspace and Roam release
+        shell: pwsh
+        run: |
+          npm run hydrate:model-data
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          npm run build:offline
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          npm run build -w apps/roam
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Build exact Windows x64 daemon
+        working-directory: packages/env/daemon
+        env:
+          RUSTFLAGS: '-C target-feature=+crt-static'
+        shell: pwsh
+        run: |
+          rustup target add x86_64-pc-windows-msvc
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          cargo build --release --locked --target x86_64-pc-windows-msvc
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $dest = '..\bin\pi-env-windows-x64'
+          New-Item -ItemType Directory -Force $dest | Out-Null
+          Copy-Item target\x86_64-pc-windows-msvc\release\pi-env.exe $dest
+          & "$dest\pi-env.exe" --version
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Assemble release package and measure sizes
+        shell: pwsh
+        run: |
+          node scripts/pighub-windows-trial.mjs "$env:RUNNER_TEMP\pighub-trial"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $base = "$env:RUNNER_TEMP\pighub-trial"
+          New-Item -ItemType Directory -Force "$base\out" | Out-Null
+          7z a -tzip -mx=7 "$base\out\PigHub-Server-win-x64.zip" "$base\server\*" | Out-Null
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          7z a -tzip -mx=7 "$base\out\PigHub-Node-26.15.1-win-x64.zip" "$base\runtime\*" | Out-Null
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          Get-Content "$base\contents.json" | Tee-Object -FilePath "$base\out\contents.json"
+          Get-ChildItem "$base\out\*.zip" | ForEach-Object {
+            $hash=Get-FileHash -Algorithm SHA256 $_.FullName
+            "{0}  {1}  {2} bytes" -f $hash.Hash.ToLower(), $_.Name, $_.Length
+          } | Tee-Object -FilePath "$base\out\SHA256SUMS.txt"
+      - name: Upload server and runtime packages
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: PigHub-server-win-x64-trial
+          path: ${{ runner.temp }}/pighub-trial/out/
+          compression-level: 0
+          if-no-files-found: error
+      - name: Smoke test extracted Windows package
+        shell: pwsh
+        run: |
+          $base = "$env:RUNNER_TEMP\pighub-trial"
+          $extract = "$base\installed"
+          New-Item -ItemType Directory -Force $extract | Out-Null
+          7z x "$base\out\PigHub-Server-win-x64.zip" "-o$extract" | Out-Null
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          7z x "$base\out\PigHub-Node-26.15.1-win-x64.zip" "-o$extract" | Out-Null
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $cli = "$extract\pi-roam.cmd"
+          & $cli --version
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          & $cli --help > $null
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $fixture = "$base\fixture"
+          $log = "$base\start.log"
+          try {
+            & $cli --dir $fixture --port 0 *> $log
+            if ($LASTEXITCODE -ne 0) { throw "Isolated server start failed, exit $LASTEXITCODE (owner sign-in output kept private)" }
+            $status = & $cli status --dir $fixture
+            if ($LASTEXITCODE -ne 0) { throw 'status failed' }
+            Write-Output 'Extracted release started an isolated service successfully.'
+            # Paths are the extracted bundle, never the checkout. Test installation using original plugins.
+            foreach ($name in @('ui','git','usage','explorer','space','preview')) {
+              & $cli plugin install "$extract\extensions\forge\$name" --dir $fixture --yes *> "$base\plugin-$name.log"
+              if ($LASTEXITCODE -ne 0) { throw "plugin install $name failed" }
+              Write-Output "Installed plugin forge.$name"
+            }
+            & $cli plugin install "$extract\extensions" --dir $fixture --yes *> "$base\plugin-editor.log"
+            if ($LASTEXITCODE -ne 0) { throw 'plugin install Editor/Pigdev failed' }
+            Write-Output 'Installed shared Editor/Pigdev source'
+          } finally {
+            & $cli stop --dir $fixture *> $null
+          }
+  desktop:
+    runs-on: windows-2025
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          package-manager-cache: false
+      - run: npm ci --ignore-scripts
+      - name: Build PigHub Desktop Tauri NSIS
+        shell: pwsh
+        run: |
+          rustup default stable
+          npm run desktop:build -w apps/desktop -- --bundles nsis
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Collect Windows installer
+        shell: pwsh
+        run: |
+          $base = "$env:RUNNER_TEMP\desktop-out"
+          New-Item -ItemType Directory -Force $base | Out-Null
+          $setup = Get-ChildItem apps\desktop\src-tauri\target\release\bundle\nsis -File -Filter '*.exe' | Select-Object -First 1
+          if (!$setup) { throw 'NSIS installer not found' }
+          Copy-Item $setup.FullName "$base\PigHub-Desktop-win-x64-setup.exe"
+          $exe = Get-Item apps\desktop\src-tauri\target\release\pi-roam-desktop.exe
+          $pack = Get-Item "$base\PigHub-Desktop-win-x64-setup.exe"
+          $hash = Get-FileHash -Algorithm SHA256 $pack.FullName
+          [ordered]@{ commit=$env:GITHUB_SHA; installer_bytes=$pack.Length; desktop_exe_bytes=$exe.Length; sha256=$hash.Hash.ToLower(); webview2='system; installer may download bootstrapper'; unsigned=$true } | ConvertTo-Json | Tee-Object -FilePath "$base\desktop-size.json"
+      - name: Upload desktop installer
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: PigHub-desktop-win-x64-trial
+          path: ${{ runner.temp }}/desktop-out/
+          compression-level: 0
+          if-no-files-found: error
+      - name: Check installed files and launch
+        shell: pwsh
+        run: |
+          $base = "$env:RUNNER_TEMP\desktop-out"
+          $installed = "$env:RUNNER_TEMP\PigHubDesktopSmoke"
+          $process = Start-Process -FilePath "$base\PigHub-Desktop-win-x64-setup.exe" -ArgumentList "/S /D=$installed" -Wait -PassThru
+          if ($process.ExitCode -ne 0) { throw "Installer exit $($process.ExitCode)" }
+          $exe = Get-ChildItem $installed -Recurse -File -Filter 'pi-roam-desktop.exe' | Select-Object -First 1
+          if (!$exe) { throw 'Installed desktop executable not found' }
+          $size = (Get-ChildItem $installed -Recurse -File | Measure-Object Length -Sum).Sum
+          Write-Output "Installed files: $size bytes"
+          $app = Start-Process $exe.FullName -PassThru
+          try {
+            Start-Sleep 8
+            $app.Refresh()
+            if ($app.HasExited) { throw "Desktop process exited early, exit $($app.ExitCode)" }
+            Write-Output 'Desktop process survived 8-second launch smoke check.'
+          } finally {
+            if (!$app.HasExited) { Stop-Process -Id $app.Id -Force }
+          }
