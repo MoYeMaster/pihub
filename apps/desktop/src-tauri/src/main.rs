@@ -1,5 +1,6 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod environment;
 mod instances;
 mod tray;
 mod windows;
@@ -38,6 +39,9 @@ fn main() {
         .manage(Mutex::new(instances::Catalog::default()))
         .invoke_handler(tauri::generate_handler![
             instances::instances,
+            instances::cached_instances,
+            environment::environment,
+            environment::maintenance,
             instances::manage,
             instances::pick_folder,
             windows::control,

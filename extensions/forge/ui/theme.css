@@ -15,6 +15,7 @@
   --forge-activity-button-size: calc(var(--forge-control-size) + 5px);
   --forge-activity-icon-size: calc(var(--semantic-dimension-size-icon) + var(--semantic-dimension-space-gap-x-small));
   --forge-activity-width: calc(var(--forge-activity-button-size) + 2 * var(--semantic-dimension-space-padding-x-small));
+  --forge-file-tree-indent: 10px;
   --forge-foot-gap: var(--semantic-dimension-space-gap-x-small);
   --forge-foot-reserve: calc(4 * var(--forge-activity-button-size) + 3 * var(--forge-foot-gap) + var(--semantic-dimension-space-padding-x-small));
 }
@@ -32,7 +33,25 @@
   border-inline-end: 0;
 }
 
-[data-title-bar]:has(.forge-ui-title-start) { border-block-end-color: transparent; }
+[data-bar]:has(> [data-title-bar] .forge-ui-title-start) {
+  --forge-title-padding: 10px;
+  --forge-title-height: calc(var(--forge-control-size) + 2 * var(--forge-title-padding));
+}
+
+[data-bar="row"]:has(> [data-title-bar] .forge-ui-title-start) {
+  --row-height: var(--titlebar-area-height, var(--forge-title-height));
+}
+
+[data-title-bar]:has(.forge-ui-title-start) {
+  box-sizing: border-box;
+  padding-block: var(--forge-title-padding);
+  border-block-end: 0;
+}
+
+[data-title-bar]:not([data-top-bar="row"]):has(.forge-ui-title-start) {
+  block-size: var(--titlebar-area-height, var(--forge-title-height));
+  min-block-size: var(--forge-title-height);
+}
 
 [data-coding-sidebar]:has(.forge-ui-rail) + [data-coding-splitter]:not(:hover, :focus-visible) {
   background: transparent;
@@ -191,7 +210,7 @@
   display: flex;
   justify-content: flex-start;
   inline-size: 100%;
-  min-block-size: 28px;
+  min-block-size: var(--forge-control-size);
   border-radius: var(--forge-control-radius);
   color: var(--semantic-color-text-secondary);
   background: var(--forge-raised);
@@ -707,8 +726,11 @@
   overflow: auto;
 }
 
-.forge-ui-folder-rows {
-  padding-inline-start: 10px;
+.forge-ui-folder-rows,
+.forge-ui-rail-folder-items,
+.forge-ui-rail-children {
+  padding-inline-start: var(--forge-file-tree-indent);
+  min-inline-size: 0;
 }
 
 .forge-ui-file-row {
@@ -733,11 +755,21 @@
 .forge-ui-file-row svg { inline-size: 14px; block-size: 14px; flex: none; }
 .forge-ui-file-row span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; flex: 1; }
 .forge-ui-file-row[aria-expanded="true"] .forge-ui-disclosure { transform: rotate(90deg); }
-.forge-ui-rail-folder-line { display: flex; align-items: center; padding-inline: 4px 6px; }
-.forge-ui-rail-folder-line > .forge-ui-file-row { flex: 1; min-inline-size: 0; }
+.forge-ui-rail-folder-line { display: flex; align-items: center; padding-inline-end: 6px; }
+/* Match the native coding row's start, icon column and gap; the disclosure lives at the end. */
+.forge-ui-rail-folder-line > .forge-ui-file-row {
+  flex: 1;
+  min-inline-size: 0;
+  padding-inline-start: var(--rail-row-start, 5px);
+  gap: var(--semantic-dimension-space-control-gap-large);
+  font: var(--semantic-typography-ui-secondary);
+}
+.forge-ui-rail-folder-line > .forge-ui-file-row > svg:first-child {
+  inline-size: var(--semantic-dimension-size-icon);
+  block-size: var(--semantic-dimension-size-icon);
+  color: var(--semantic-color-icon-secondary);
+}
 .forge-ui-rail-folder-line > .forge-ui-icon:not(.forge-ui-add-to-chat) { inline-size: 24px; margin-inline-start: 4px; }
-.forge-ui-rail-folder-items,
-.forge-ui-rail-children { padding-inline-start: 12px; min-inline-size: 0; }
 .forge-ui-rail-folder-items[hidden],
 .forge-ui-rail-children[hidden] { display: none; }
 .forge-ui-rail-item-node,
@@ -745,9 +777,8 @@
 .forge-ui-rail-item-line { min-inline-size: 0; }
 .forge-ui-rail-item-line { display: flex; align-items: center; padding-inline-end: 4px; border-radius: var(--forge-control-radius); }
 .forge-ui-rail-item-line > .forge-ui-project-reference-row { flex: 1; min-inline-size: 0; }
-.forge-ui-rail-item-toggle,
-.forge-ui-rail-item-toggle-placeholder { inline-size: 18px; block-size: 24px; flex: none; }
 .forge-ui-rail-item-toggle {
+  inline-size: 24px; block-size: 24px; flex: none;
   display: inline-flex; align-items: center; justify-content: center;
   padding: 0; border: 0; border-radius: var(--forge-control-radius);
   background: transparent; color: var(--semantic-color-text-secondary); cursor: pointer;

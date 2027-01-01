@@ -124,6 +124,7 @@ export function RailProjectItems({ workspace, path, model, layout, hasTabView, e
   const folderById = useMemo(() => new Map(layout.folders.map((folder) => [folder.id, folder])), [layout.folders]);
   const rowModel = useMemo<RailModel>(() => ({
     ...model,
+    look: (row) => ({ ...model.look(row), lead: "icon" }),
     menus: {
       ...model.menus,
       menu(row, levels) {
@@ -205,17 +206,17 @@ export function RailProjectItems({ workspace, path, model, layout, hasTabView, e
             data-forge-drop={drop?.targetKey === key ? drop.placement : undefined}
             draggable={draggable || undefined} data-forge-rail-item={draggable ? key : undefined}
             data-forge-dragging={dragging === key || undefined}>
-            {hasChildren ? (
+            <ProjectReferenceRow name={row.name} option={reference}>
+              <RailRowView model={rowModel} row={row} />
+            </ProjectReferenceRow>
+            {hasChildren && (
               <button type="button" className="forge-ui-rail-item-toggle" aria-label={`${closed ? "展开" : "折叠"} ${row.name}`}
                 aria-expanded={!closed} aria-controls={childrenId} onClick={(event) => {
                   event.preventDefault();
                   event.stopPropagation();
                   layout.toggleNode(key);
                 }}><ChevronRightIcon className="forge-ui-disclosure" /></button>
-            ) : <span className="forge-ui-rail-item-toggle-placeholder" aria-hidden="true" />}
-            <ProjectReferenceRow name={row.name} option={reference}>
-              <RailRowView model={rowModel} row={row} />
-            </ProjectReferenceRow>
+            )}
           </div>
           {renderChildren(key, "forge-ui-rail-children", childrenId, closed)}
         </div>
@@ -230,7 +231,8 @@ export function RailProjectItems({ workspace, path, model, layout, hasTabView, e
       const row = rowByKey.get(child);
       return row ? [row] : [];
     });
-    const FolderMark = folder.closed ? FolderIcon : FolderOpenIcon;
+    const closed = layout.closed(key);
+    const FolderMark = closed ? FolderIcon : FolderOpenIcon;
     const reference = addToChat(() => [`组：${folder.name}`, ...childRows.flatMap((row) => [" ", rowReference(model, row)])]);
     const items: SidebarOption[] = [
       reference,
@@ -249,8 +251,8 @@ export function RailProjectItems({ workspace, path, model, layout, hasTabView, e
               data-forge-drop={drop?.targetKey === key ? drop.placement : undefined}
               draggable={layout.ready} data-forge-rail-item={layout.ready ? key : undefined} data-forge-dragging={dragging === key || undefined}>
               {editing?.folder?.id === folder.id ? <FolderNameForm editing={editing} layout={layout} onClose={() => edit()} /> : (
-                <button type="button" className="forge-ui-file-row" aria-expanded={!folder.closed}
-                  aria-controls={`forge-category-${folder.id}`} onClick={() => layout.toggle(folder.id)}>
+                <button type="button" className="forge-ui-file-row" aria-expanded={!closed}
+                  aria-controls={`forge-category-${folder.id}`} onClick={() => layout.toggleNode(key)}>
                   <FolderMark /><span>{folder.name}</span><ChevronRightIcon className="forge-ui-disclosure" />
                 </button>
               )}
@@ -269,7 +271,7 @@ export function RailProjectItems({ workspace, path, model, layout, hasTabView, e
               </Menu.Root>
             </div>
           </SidebarContextMenu>
-          {renderChildren(folder.id, "forge-ui-rail-folder-items", `forge-category-${folder.id}`, folder.closed === true)}
+          {renderChildren(folder.id, "forge-ui-rail-folder-items", `forge-category-${folder.id}`, closed)}
         </div>
       </SideNavigation.Item>
     );

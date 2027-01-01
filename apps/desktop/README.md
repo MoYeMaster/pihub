@@ -24,6 +24,12 @@ npm run desktop:build -w apps/desktop
 
 在各目标系统上分别打包，产物在 `apps/desktop/src-tauri/target/release/bundle/`。安装包不含 Pi Roam 服务端。发布版需要先安装 CLI：Windows 默认 `%LOCALAPPDATA%\Pi\install\bin\pi-roam.cmd`，macOS/Linux 默认 `~/.local/bin/pi-roam`。两种版本都支持用 `PI_DESKTOP_CLI` 指定绝对路径；登录自启时也应能访问该路径。
 
+## 系统运行环境
+
+只使用系统已有的 Node.js、npm 和 Git，不安装或更新系统工具。管理面板的“运行环境”可检测工具和默认 CLI。选择可信仓库根目录（包含 `apps/roam/src/bin.ts`）后可检测该源码、安装依赖、构建或快进更新源码。每个操作单独确认，更新不会自动安装依赖、构建或重启服务。检测源码也会执行该目录的 CLI。
+
+“新建实例”和“配置”里的源码目录是每个实例独立的设置，与数据目录不同。留空使用默认 CLI；保存后重启实例才会切换服务端代码。已打开实例时，管理面板作为独立的本地 WebView 浮在模糊的页面上，关闭面板不会卸载原页面。
+
 ## 使用
 
 - 启动时显示管理面板。标题栏左侧“新建”打开另一个应用窗口。“打开”在当前窗口载入实例；右侧下拉菜单可改用默认浏览器或独立应用窗口。新登录链接会替代该实例之前尚未使用的所有者链接。

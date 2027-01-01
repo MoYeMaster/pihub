@@ -3,7 +3,10 @@ import { getCurrentWebview } from "@tauri-apps/api/webview";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import logo from "../src-tauri/icons/32x32.png?no-inline";
+import { Environment } from "./environment";
 import "./style.css";
+const overlay = getCurrentWebview().label.startsWith("shell-overlay-");
+if (overlay) document.documentElement.classList.add("overlay");
 
 interface Instance {
 	name: string;
@@ -16,6 +19,7 @@ interface Profile {
 	port: number | null;
 	auto: boolean;
 	note: string;
+	source: string;
 }
 interface Desktop {
 	active: string | null;
@@ -42,7 +46,7 @@ const states: Record<string, string> = {
 };
 
 function profile(name: string): Profile {
-	const empty = { port: null, auto: false, note: "" };
+	const empty = { port: null, auto: false, note: "", source: "" };
 	const raw = localStorage.getItem(`profile:${name}`);
 	if (!raw) return empty;
 	try {
@@ -58,6 +62,7 @@ function profile(name: string): Profile {
 			return {
 				auto: value.auto,
 				port: value.port,
+				source: "source" in value && typeof value.source === "string" ? value.source : "",
 				note: "note" in value && typeof value.note === "string" ? value.note : "",
 			};
 		}
@@ -181,6 +186,8 @@ function App() {
 	const [error, setError] = useState("");
 	const [auto, setAuto] = useState<boolean>();
 	const [editing, setEditing] = useState<Instance | null>();
+	const [source, setSource] = useState("");
+	const [tools, setTools] = useState(false);
 	const [dir, setDir] = useState("");
 	const dialog = useRef<HTMLDialogElement>(null);
 	const locked = useRef(false);
@@ -202,7 +209,11 @@ function App() {
 	}, []);
 	const refresh = useCallback(async () => {
 		const revision = version.current;
-		const list = await invoke<Instance[]>("instances");
+		const fallback = Object.keys(localStorage)
+			.filter((key) => key.startsWith("profile:"))
+			.map((key) => profile(key.slice(8)).source)
+			.find(Boolean);
+		const list = await invoke<Instance[]>("instances", { source: fallback });
 		if (revision === version.current) setPis(list);
 		return list;
 	}, []);
@@ -227,6 +238,12 @@ function App() {
 			void invoke<boolean>("autostart")
 				.then(setAuto)
 				.catch((err) => setError(String(err)));
+			if (overlay) {
+				const revision = version.current;
+				const list = await invoke<Instance[]>("cached_instances");
+				if (version.current === revision) setPis(list);
+				return;
+			}
 			const list = await refresh();
 			if (!initial.boot) return;
 			const failures: string[] = [];
@@ -235,7 +252,7 @@ function App() {
 				if (!config.auto || pi.state !== "stopped") continue;
 				setBusy(`正在启动 ${pi.name}…`);
 				try {
-					await invoke("manage", { action: "start", name: pi.name, port: config.port });
+					await invoke("manage", { action: "start", name: pi.name, source: config.source, port: config.port });
 				} catch (err) {
 					failures.push(`${pi.name}: ${err}`);
 				}
@@ -265,42 +282,63 @@ function App() {
 			return;
 		}
 		void task(`${actions[action]} ${name}…`, async () => {
-			await invoke("manage", { action, name, port: profile(name).port });
+			await invoke("manage", { action, name, source: profile(name).source, port: profile(name).port });
 			if (action === "open") setDesktop({ active: name, panel: false });
 		});
 	}
 	function edit(pi: Instance | null) {
 		setError("");
 		setDir("");
+		setTools(false);
+		setSource(pi ? profile(pi.name).source : "");
 		setEditing(pi);
 		dialog.current?.showModal();
 	}
 	const selected = editing && profile(editing.name);
 	return (
 		<>
-			<TitleBar
-				refresh={() =>
-					task("正在刷新…", async () => {
-						await refresh();
-					})
-				}
-				desktop={desktop}
-				control={control}
-				error={desktop.panel ? "" : error}
-			/>
-			{desktop.panel && (
+			{!overlay && (
+				<TitleBar
+					refresh={() =>
+						task("正在刷新…", async () => {
+							await refresh();
+						})
+					}
+					desktop={desktop}
+					control={control}
+					error={desktop.panel ? "" : error}
+				/>
+			)}
+			{desktop.panel && (overlay || !desktop.active) && (
 				<main>
 					<div className="toolbar">
 						<h1>本机实例</h1>
 						<small aria-live="polite">
 							{busy || `${pis.filter((pi) => pi.state === "running").length} / ${pis.length} 运行中`}
 						</small>
+						<button
+							type="button"
+							disabled={!!busy}
+							onClick={() => {
+								setError("");
+								setSource("");
+								setTools(true);
+								dialog.current?.showModal();
+							}}
+						>
+							运行环境
+						</button>
 						<button type="button" className="primary" disabled={!!busy} onClick={() => edit(null)}>
 							<Icon name="new" />
 							新建实例
 						</button>
+						{overlay && (
+							<button type="button" title="关闭面板" onClick={() => control("resume")}>
+								<Icon name="close" />
+							</button>
+						)}
 					</div>
-					{error && editing === undefined && <p role="alert">{error}</p>}
+					{error && !tools && editing === undefined && <p role="alert">{error}</p>}
 					<section>
 						{!pis.length && !busy && !error && (
 							<div className="empty">
@@ -411,12 +449,23 @@ function App() {
 				ref={dialog}
 				onClose={() => {
 					setEditing(undefined);
+					setTools(false);
 					setError("");
 				}}
 				onCancel={(event) => {
 					if (busy) event.preventDefault();
 				}}
 			>
+				{tools && (
+					<div className="tools-panel">
+						<h2>系统运行环境</h2>
+						<Environment source={source} setSource={setSource} busy={busy} task={task} />
+						{error && <p role="alert">{error}</p>}
+						<button type="button" disabled={!!busy} onClick={() => dialog.current?.close()}>
+							{busy || "关闭"}
+						</button>
+					</div>
+				)}
 				{editing !== undefined && (
 					<form
 						onSubmit={(event) => {
@@ -430,6 +479,7 @@ function App() {
 							const config: Profile = {
 								port: Number(form.get("port")) || null,
 								auto: form.has("auto"),
+								source: source.trim(),
 								note: String(form.get("note")).trim(),
 							};
 							void task(editing ? "正在保存…" : "正在启动…", async () => {
@@ -437,6 +487,7 @@ function App() {
 									await invoke("manage", {
 										action: "start",
 										name,
+										source: config.source,
 										port: config.port,
 										...(dir.trim() ? { dir: dir.trim() } : {}),
 									});
@@ -464,6 +515,7 @@ function App() {
 								<input name="note" defaultValue={selected?.note} placeholder="可选，说明实例用途" />
 							</label>
 							<div>
+								<Environment source={source} setSource={setSource} busy={busy} task={task} />
 								<label htmlFor="dir">数据目录</label>
 								<div className="directory">
 									<input

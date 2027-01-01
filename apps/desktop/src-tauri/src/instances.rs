@@ -1,5 +1,5 @@
 // Drive Roam's named Pis and desktop-registered --dir instances through the CLI.
-use crate::{tray, windows};
+use crate::{environment, tray, windows};
 use std::{
     collections::BTreeMap,
     fs,
@@ -10,7 +10,7 @@ use tauri::{async_runtime::Mutex, AppHandle, Emitter, EventTarget, Manager, Url,
 use tauri_plugin_dialog::DialogExt;
 use tauri_plugin_opener::OpenerExt;
 
-fn cli() -> Result<Command, String> {
+pub fn cli() -> Result<Command, String> {
     if let Some(path) = std::env::var_os("PI_DESKTOP_CLI") {
         let path = PathBuf::from(path);
         if !path.is_absolute() || !path.is_file() {
@@ -113,6 +113,8 @@ fn owner_url(output: &str) -> Result<Url, String> {
 #[derive(Default)]
 pub struct Catalog {
     list: Option<Vec<Instance>>,
+    fallback: Option<String>,
+    using_fallback: bool,
     paths: BTreeMap<String, String>,
 }
 
@@ -130,12 +132,16 @@ fn valid_path(dir: &str) -> bool {
         && (!cfg!(windows) || !dir.contains(['"', '%', '!', '^', '&', '|', '<', '>']))
 }
 
-fn command(action: &str, name: &str, dir: Option<&str>) -> Result<Command, String> {
+fn command(
+    mut cmd: Command,
+    action: &str,
+    name: &str,
+    dir: Option<&str>,
+) -> Result<Command, String> {
     // A .cmd launcher passes the arguments through the Windows command interpreter.
     if !valid_name(name) {
         return Err("实例名仅支持小写字母、数字、下划线和连字符，不能以连字符开头".into());
     }
-    let mut cmd = cli()?;
     cmd.arg(action);
     match dir {
         Some(path) if valid_path(path) => cmd.args(["--dir", path]),
@@ -183,12 +189,22 @@ fn status_fields(text: &str) -> (&'static str, Option<u16>) {
     }
 }
 
-async fn refresh(app: &AppHandle, catalog: &mut Catalog) -> Result<Vec<Instance>, String> {
-    let mut cmd = cli()?;
+async fn named(cmd: Result<Command, String>) -> Result<Vec<Instance>, String> {
+    let mut cmd = cmd?;
     cmd.args(["list", "--json"]);
-    let mut list = serde_json::from_str::<Listing>(&run(cmd, false).await?)
+    Ok(serde_json::from_str::<Listing>(&run(cmd, false).await?)
         .map_err(|e| e.to_string())?
-        .pis;
+        .pis)
+}
+
+async fn refresh(app: &AppHandle, catalog: &mut Catalog) -> Result<Vec<Instance>, String> {
+    let (mut list, source) = match named(cli()).await {
+        Ok(list) => (list, None),
+        Err(e) => match catalog.fallback.as_deref() {
+            Some(path) => (named(environment::cli(path)).await?, Some(path)),
+            None => return Err(e),
+        },
+    };
     let paths = load(app)?;
     for (name, dir) in &paths {
         if list.iter().any(|pi| pi.name == *name) {
@@ -197,7 +213,16 @@ async fn refresh(app: &AppHandle, catalog: &mut Catalog) -> Result<Vec<Instance>
             ));
         }
         let (state, port) = if Path::new(dir).is_dir() {
-            let text = run(command("status", name, Some(dir))?, true).await?;
+            let text = run(
+                command(
+                    source.map_or_else(cli, environment::cli)?,
+                    "status",
+                    name,
+                    Some(dir),
+                )?,
+                true,
+            )
+            .await?;
             status_fields(&text)
         } else {
             ("unknown", None)
@@ -210,23 +235,39 @@ async fn refresh(app: &AppHandle, catalog: &mut Catalog) -> Result<Vec<Instance>
             data_dir: dir.clone(),
         });
     }
+    catalog.using_fallback = source.is_some();
     catalog.paths = paths;
     catalog.list = Some(list.clone());
     tray::sync(app, &list).map_err(|e| e.to_string())?;
     for label in app.windows().keys() {
-        let _ = app.emit_to(
-            EventTarget::webview(format!("shell-{label}")),
-            "instances-changed",
-            &list,
-        );
+        for prefix in ["shell", "shell-overlay"] {
+            let _ = app.emit_to(
+                EventTarget::webview(format!("{prefix}-{label}")),
+                "instances-changed",
+                &list,
+            );
+        }
     }
     Ok(list)
 }
 
 #[tauri::command]
-pub async fn instances(webview: Webview) -> Result<Vec<Instance>, String> {
+pub async fn cached_instances(webview: Webview) -> Result<Vec<Instance>, String> {
     windows::manager(&webview)?;
-    sync(webview.app_handle()).await
+    let state = webview.state::<Mutex<Catalog>>();
+    let catalog = state.lock().await;
+    Ok(catalog.list.clone().unwrap_or_default())
+}
+
+#[tauri::command]
+pub async fn instances(webview: Webview, source: Option<String>) -> Result<Vec<Instance>, String> {
+    windows::manager(&webview)?;
+    let state = webview.state::<Mutex<Catalog>>();
+    let mut catalog = state.lock().await;
+    if let Some(source) = source.filter(|s| !s.is_empty()) {
+        catalog.fallback = Some(source);
+    }
+    refresh(webview.app_handle(), &mut catalog).await
 }
 
 pub async fn sync(app: &AppHandle) -> Result<Vec<Instance>, String> {
@@ -253,15 +294,17 @@ pub async fn manage(
     name: String,
     port: Option<u16>,
     dir: Option<String>,
+    source: Option<String>,
 ) -> Result<(), String> {
     windows::manager(&webview)?;
-    execute(
+    execute_with_source(
         webview.app_handle(),
         Some(webview.window()),
         action,
         name,
         port,
         dir,
+        source,
     )
     .await
 }
@@ -274,8 +317,26 @@ pub async fn execute(
     port: Option<u16>,
     dir: Option<String>,
 ) -> Result<(), String> {
+    execute_with_source(app, window, action, name, port, dir, None).await
+}
+
+async fn execute_with_source(
+    app: &AppHandle,
+    window: Option<tauri::Window>,
+    action: Action,
+    name: String,
+    port: Option<u16>,
+    dir: Option<String>,
+    source: Option<String>,
+) -> Result<(), String> {
     let state = app.state::<Mutex<Catalog>>();
     let mut catalog = state.lock().await;
+    let source = source.filter(|s| !s.is_empty());
+    if let Some(path) = source.as_ref() {
+        if environment::root(path).is_ok() {
+            catalog.fallback = source.clone();
+        }
+    }
     if catalog.list.is_none() {
         refresh(app, &mut catalog).await?;
     }
@@ -304,7 +365,16 @@ pub async fn execute(
         .as_ref()
         .or_else(|| catalog.paths.get(&name))
         .map(String::as_str);
+    let runtime = if matches!(action, Action::Stop) {
+        catalog
+            .fallback
+            .as_deref()
+            .filter(|_| catalog.using_fallback)
+    } else {
+        source.as_deref()
+    };
     let mut cmd = command(
+        runtime.map_or_else(cli, environment::cli)?,
         match action {
             Action::Stop => "stop",
             Action::Restart => "restart",

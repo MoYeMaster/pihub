@@ -172,8 +172,8 @@ export function ProjectRail({ model }: { model: RailModel }) {
     : latestSession?.kind === "workspace" ? { workspace: latestSession.workspace, name: latestSession.name } : undefined;
   const tools = useProjectSidebarTools(at, toolSession);
   const git = useProjectGit();
-  const migration = useRailImport();
-  const folders = useRailFolders(at, migration.ready);
+  const migrationReady = useRailImport();
+  const folders = useRailFolders(at, migrationReady);
   const editFolder = useCallback((editing?: FolderEdit) => {
     setFolderEditor(editing ? { workspace: at, editing } : undefined);
   }, [at]);
@@ -301,8 +301,7 @@ export function ProjectRail({ model }: { model: RailModel }) {
                 if (result.kind === "done") setRenaming(undefined);
               });
             }} />}
-          <ErrorLine text={migration.error ?? folders.error} />
-          {migration.warning && <p role="status">{migration.warning}</p>}
+          <ErrorLine text={folders.error} />
           <RailProjectItems key={at} workspace={at} path={folderPath} model={visibleModel}
             layout={folders} hasTabView={hasTabView} edit={editFolder} openSession={openSession}
             editing={folderEditor?.workspace === at && folderEditor.editing.kind === "name" ? folderEditor.editing : undefined}

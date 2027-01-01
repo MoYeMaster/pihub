@@ -13,8 +13,8 @@ export function useRailImport() {
   const records = snapshot?.person === person ? snapshot?.records : undefined;
   const hold = useHeld(RailImport, records?.length ? params : undefined, [] as const);
   const remote = hold.kind === "ready" ? hold.held.plain : undefined;
-  const { overlap, error } = useAction(hold.kind === "ready" ? hold.held : undefined);
-  const [result, setResult] = useState<{ records: ReturnType<typeof oldRailRecords>; warning: string | undefined }>();
+  const { overlap } = useAction(hold.kind === "ready" ? hold.held : undefined);
+  const [finished, setFinished] = useState<typeof records>();
   useEffect(() => {
     if (person !== undefined) setSnapshot({ person, records: oldRailRecords(person) });
   }, [person]);
@@ -27,25 +27,15 @@ export function useRailImport() {
         const { id } = await remote.backup(record, ctx);
         backedUp.push({ workspace: record.workspace, id });
       }
-      let skipped = 0;
-      for (const receipt of backedUp) {
-        if (await remote.migrate(receipt, ctx) !== "verified") skipped++;
-      }
-      return skipped;
-    }).then((answer) => {
-      if (!active || answer.kind !== "done") return;
-      setResult({ records, warning: answer.value > 0
-        ? `${answer.value} 个旧项目布局含冲突或无法读取。已保留原始备份，服务器现有布局优先。` : undefined });
+      for (const receipt of backedUp) await remote.migrate(receipt, ctx);
+    }).then(() => {
+      // A failed import leaves the original records for retry; it must not lock the live layout.
+      if (active) setFinished(records);
     });
     return () => { active = false; };
   }, [remote, records, overlap]);
-  return {
-    ready: records?.length === 0 || (records !== undefined && result?.records === records),
-    error: records?.length && (error || hold.kind === "failed")
-      ? `旧项目布局未完成迁移。原始数据未删除；请刷新后重试。${error ? ` ${error}` : ""}`
-      : undefined,
-    warning: result?.records === records ? result?.warning : undefined,
-  };
+  return records !== undefined &&
+    (records.length === 0 || finished === records || hold.kind === "failed" || hold.kind === "unavailable");
 }
 
 function oldRailRecords(person: PersonId) {

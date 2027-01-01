@@ -31,7 +31,9 @@ pub struct Frames {
 }
 
 pub fn manager(webview: &Webview) -> Result<(), String> {
-    if webview.label() != format!("shell-{}", webview.window().label()) {
+    let id = webview.window().label().to_owned();
+    if webview.label() != format!("shell-{id}") && webview.label() != format!("shell-overlay-{id}")
+    {
         return Err("仅管理面板可操作实例".into());
     }
     Ok(())
@@ -59,6 +61,16 @@ pub fn initial(webview: Webview) -> Result<Frame, String> {
     Ok(current)
 }
 
+fn shell_view(app: &AppHandle, label: String) -> WebviewBuilder<tauri::Wry> {
+    let dev_origin = app.config().build.dev_url.as_ref().map(Url::origin);
+    WebviewBuilder::new(label, WebviewUrl::App("index.html".into())).on_navigation(move |url| {
+        matches!(
+            (url.scheme(), url.host_str(), url.port()),
+            ("tauri", Some("localhost"), None) | ("http" | "https", Some("tauri.localhost"), None)
+        ) || (tauri::is_dev() && dev_origin.as_ref() == Some(&url.origin()))
+    })
+}
+
 pub fn create(app: &AppHandle, visible: bool) -> tauri::Result<Window> {
     let id = NEXT.fetch_add(1, Ordering::Relaxed).to_string();
     let window = WindowBuilder::new(app, &id)
@@ -78,15 +90,7 @@ pub fn create(app: &AppHandle, visible: bool) -> tauri::Result<Window> {
             page: None,
         },
     );
-    let dev_origin = app.config().build.dev_url.as_ref().map(Url::origin);
-    let shell = WebviewBuilder::new(format!("shell-{id}"), WebviewUrl::App("index.html".into()))
-        .on_navigation(move |url| {
-            matches!(
-                (url.scheme(), url.host_str(), url.port()),
-                ("tauri", Some("localhost"), None)
-                    | ("http" | "https", Some("tauri.localhost"), None)
-            ) || (tauri::is_dev() && dev_origin.as_ref() == Some(&url.origin()))
-        });
+    let shell = shell_view(app, format!("shell-{id}"));
     if let Err(error) = window.add_child(shell, PhysicalPosition::new(0, 0), window.inner_size()?) {
         let _ = window.destroy();
         return Err(error);
@@ -111,7 +115,11 @@ fn layout(window: &Window, current: &Frame, size: PhysicalSize<u32>) -> tauri::R
     if let Some(shell) = window.get_webview(&format!("shell-{}", window.label())) {
         shell.set_size(PhysicalSize::new(
             size.width,
-            if current.panel { size.height } else { bar },
+            if current.active.is_none() {
+                size.height
+            } else {
+                bar
+            },
         ))?;
     }
     if let Some(view) = current
@@ -124,24 +132,56 @@ fn layout(window: &Window, current: &Frame, size: PhysicalSize<u32>) -> tauri::R
             size: PhysicalSize::new(size.width, size.height.saturating_sub(bar)).into(),
         })?;
     }
+    if let Some(panel) = window.get_webview(&format!("shell-overlay-{}", window.label())) {
+        let scale = window.scale_factor()?;
+        let width = ((920. * scale) as u32).min(size.width.saturating_sub((32. * scale) as u32));
+        let height =
+            ((580. * scale) as u32).min(size.height.saturating_sub(bar + (32. * scale) as u32));
+        panel.set_bounds(Rect {
+            position: PhysicalPosition::new(
+                ((size.width - width) / 2) as i32,
+                ((size.height - height + bar) / 2) as i32,
+            )
+            .into(),
+            size: PhysicalSize::new(width, height).into(),
+        })?;
+    }
     Ok(())
 }
 
+// Keep the remote page live. Only a local WebView ever renders privileged controls.
+const DIM: &str = r#"(()=>{
+ if(window.__piRestoreBackdrop)return;
+ const root=document.documentElement;
+ const animation=root.animate([{filter:'blur(5px) brightness(.68)'},{filter:'blur(5px) brightness(.68)'}],{duration:1,fill:'both'});
+ const inert=root.inert;
+ root.inert=true;
+ window.__piRestoreBackdrop=()=>{animation.cancel();root.inert=inert;delete window.__piRestoreBackdrop};
+})()"#;
+
 fn update(window: &Window, current: Frame) -> tauri::Result<()> {
     let shell = format!("shell-{}", window.label());
+    let overlay = format!("shell-overlay-{}", window.label());
     if let Some(view) = current
         .page
         .as_ref()
         .and_then(|label| window.get_webview(label))
     {
         if current.panel {
-            view.hide()?;
+            view.eval(DIM)?;
+            if let Some(panel) = window.get_webview(&overlay) {
+                panel.show()?;
+                panel.set_focus()?;
+            }
         } else {
-            view.show()?;
+            if let Some(panel) = window.get_webview(&overlay) {
+                panel.hide()?;
+            }
+            view.eval("window.__piRestoreBackdrop?.()")?;
             view.set_focus()?;
         }
     }
-    if current.panel {
+    if current.active.is_none() {
         if let Some(view) = window.get_webview(&shell) {
             view.set_focus()?;
         }
@@ -153,6 +193,7 @@ fn update(window: &Window, current: Frame) -> tauri::Result<()> {
         .unwrap()
         .insert(window.label().into(), current.clone());
     layout(window, &current, window.inner_size()?)?;
+    window.emit_to(EventTarget::webview(overlay), "desktop-state", &current)?;
     window.emit_to(EventTarget::webview(shell), "desktop-state", current)
 }
 
@@ -162,6 +203,14 @@ pub fn open(window: &Window, name: String, url: Url) -> Result<(), String> {
     let origin = url.origin();
     let builder = WebviewBuilder::new(&label, WebviewUrl::External(url))
         .on_navigation(move |next| next.origin() == origin)
+        .on_page_load(|view, payload| {
+            if matches!(payload.event(), tauri::webview::PageLoadEvent::Finished)
+                && frame(&view.window())
+                    .is_ok_and(|state| state.panel && state.page.as_deref() == Some(view.label()))
+            {
+                let _ = view.eval(DIM);
+            }
+        })
         .disable_drag_drop_handler();
     // Only swap out the previous page after the new WebView was created successfully.
     window
@@ -171,6 +220,23 @@ pub fn open(window: &Window, name: String, url: Url) -> Result<(), String> {
             PhysicalSize::new(1, 1),
         )
         .map_err(|_| "无法载入实例页面".to_string())?;
+    let overlay = format!("shell-overlay-{}", window.label());
+    if let Some(old) = window.get_webview(&overlay) {
+        old.close().map_err(|e| e.to_string())?;
+    }
+    let panel = window
+        .add_child(
+            shell_view(window.app_handle(), overlay),
+            PhysicalPosition::new(0, 0),
+            PhysicalSize::new(1, 1),
+        )
+        .map_err(|e| {
+            if let Some(page) = window.get_webview(&label) {
+                let _ = page.close();
+            }
+            e.to_string()
+        })?;
+    panel.hide().map_err(|e| e.to_string())?;
     if let Some(old) = current.page.as_ref().and_then(|id| window.get_webview(id)) {
         old.close().map_err(|e| e.to_string())?;
     }
@@ -196,6 +262,9 @@ pub fn detach(app: &AppHandle, name: &str) {
             .and_then(|label| window.get_webview(&label))
         {
             let _ = view.close();
+        }
+        if let Some(panel) = window.get_webview(&format!("shell-overlay-{}", window.label())) {
+            let _ = panel.close();
         }
         current.active = None;
         current.panel = true;

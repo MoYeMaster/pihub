@@ -64,12 +64,10 @@ export function editLayout(state: RailLayout, edit: RailEdit): RailLayout {
       if (edit.anchor !== undefined && anchor?.parent !== edit.parent) throw conflict("目标位置已改变。请重试。");
       const index = anchor === undefined ? (base[edit.parent]?.length ?? 0) : anchor.index + (edit.anchor?.side === "after" ? 1 : 0);
       const next = moveNode(base, edit.key, edit.parent, index);
-      const target = folders.find(({ id }) => id === edit.parent);
-      const opened = editLayout(state, { kind: "fold", key: target ? groupKey(target.id) : edit.parent, closed: false });
       const atRoot = placedAtRoot.includes(edit.key);
       const pinned = edit.parent === RAIL_ROOT ? (atRoot ? placedAtRoot : [...placedAtRoot, edit.key])
         : (atRoot ? placedAtRoot.filter((key) => key !== edit.key) : placedAtRoot);
-      return sameTree(tree, next) && pinned === placedAtRoot ? opened : { ...opened, tree: next, placedAtRoot: pinned };
+      return sameTree(tree, next) && pinned === placedAtRoot ? state : { ...state, tree: next, placedAtRoot: pinned };
     }
   }
 }

@@ -88,14 +88,38 @@ it(
 			},
 		});
 		await browser.evaluate(`localStorage.setItem(${key}, ${JSON.stringify(raw)})`);
+		const unreadable = JSON.stringify(`pi.page-slot:${page.as.person}:forge.ui.project-categories:old-workspace`);
+		await browser.evaluate(`localStorage.setItem(${unreadable}, 'not JSON')`);
 		await browser.reload();
 		const inGroup = shown(`[data-forge-rail-container="legacy"] ${parent}`);
 		await Promise.all([browser.wait(inGroup), other.wait(inGroup)]);
 		assert.equal(await browser.evaluate(`localStorage.getItem(${key})`), raw);
 		assert.equal(await other.evaluate(`localStorage.getItem(${key})`), null);
+		const group = '[data-forge-rail-node="group:legacy"]';
+		await browser.wait(shown(`${group}[data-forge-rail-item]`));
+		assert.equal(await browser.evaluate(`document.body.textContent.includes('旧项目布局')`), false);
+		const groupIcon = `${group} .forge-ui-file-row > svg:first-child`;
+		const groupName = `${group} .forge-ui-file-row > span`;
+		const childIcon = `${child} .forge-ui-project-reference-row :has(> [data-coding-thing]) > span:first-child > svg`;
+		const childName = `${child} [data-coding-row-name]`;
+		assert.equal((await browser.box(groupIcon)).x, (await browser.box(childIcon)).x, "same-level icons align");
+		assert.equal((await browser.box(groupName)).x, (await browser.box(childName)).x, "same-level labels align");
+		const parentName = `${parent} [data-coding-row-name]`;
+		assert.equal(
+			(await browser.box(parentName)).x - (await browser.box(groupName)).x,
+			10,
+			"file-tree indent per level",
+		);
 		const box = await browser.box(parent);
 		await browser.drag(child, box.x + box.width / 2, box.y + box.height / 2);
 		await Promise.all([browser.wait(shown(nested)), other.wait(shown(nested))]);
+		assert.equal((await browser.box(childName)).x - (await browser.box(parentName)).x, 10);
+		const disclosure = `${parent} > .forge-ui-rail-item-toggle`;
+		await browser.click(disclosure);
+		await browser.wait(shown(`${disclosure}[aria-expanded="false"]`));
+		assert.equal(await other.evaluate(shown(`${disclosure}[aria-expanded="true"]`)), true);
+		await browser.click(disclosure);
+		await browser.wait(shown(`${disclosure}[aria-expanded="true"]`));
 
 		await other.click('[aria-label="切换项目"]');
 		await other.wait(
