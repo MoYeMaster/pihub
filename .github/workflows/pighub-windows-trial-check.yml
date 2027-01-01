@@ -1,4 +1,4 @@
-name: PigHub Windows trial package validation
+name: PigHub Windows trial final validation
 on:
   push:
     branches: [trial/windows-release-20270101]
@@ -8,7 +8,7 @@ permissions:
   contents: read
   actions: read
 jobs:
-  check:
+  validate:
     runs-on: windows-2025
     timeout-minutes: 15
     steps:
@@ -18,55 +18,116 @@ jobs:
           path: ${{ runner.temp }}/original
           run-id: 53135285822
           github-token: ${{ github.token }}
-      - name: Measure archive contributions
-        shell: pwsh
-        run: |
-          Add-Type -AssemblyName System.IO.Compression.FileSystem
-          $zip = [System.IO.Compression.ZipFile]::OpenRead("$env:RUNNER_TEMP\original\PigHub-Server-win-x64.zip")
-          $groups = $zip.Entries | Group-Object {
-             $path = $_.FullName.Replace('\','/')
-             if ($path.StartsWith('node_modules/@earendil-works/pi-roam/dist/')) {'Roam compiled dist'}
-             elseif ($path.StartsWith('node_modules/@earendil-works/pi-roam/')) {'Roam other shipped files'}
-             elseif ($path.StartsWith('node_modules/@earendil-works/pi-env/bin/')) {'Windows native daemon'}
-             elseif ($path.StartsWith('extensions/')) {
-               if ($path -match '/node_modules/') {'Extension npm dependencies'} else {'Forge/Pigdev plugin source'}
-             } elseif ($path.StartsWith('node_modules/')) {'Roam other production dependencies'} else {'Launcher and metadata'}
-          }
-          $groups | ForEach-Object {
-            [pscustomobject]@{ category=$_.Name; bytes=($_.Group|Measure-Object Length -Sum).Sum; compressed_bytes=($_.Group|Measure-Object CompressedLength -Sum).Sum; entries=$_.Count }
-          } | ConvertTo-Json
-          $zip.Dispose()
-      - name: Diagnose the shared plugin source
+      - name: Correct the trial setup instructions
         shell: pwsh
         run: |
           $base = "$env:RUNNER_TEMP\original"
-          $extract = "$env:RUNNER_TEMP\pighub-package"
-          7z x "$base\PigHub-Server-win-x64.zip" "-o$extract" | Out-Null
+          $out = "$env:RUNNER_TEMP\validated"
+          $docs = "$env:RUNNER_TEMP\setup-docs"
+          New-Item -ItemType Directory -Force $out,$docs | Out-Null
+          $server = "$out\PigHub-Server-win-x64.zip"
+          Copy-Item "$base\PigHub-Server-win-x64.zip" $server
+          Copy-Item "$base\PigHub-Node-26.15.1-win-x64.zip" $out
+          @'
+          PigHub Windows x64 试验发行包（非正式发行，未签名）
+          编译源码：5cfa2f3f14390b977855851c50985b91e958e834（主分支 10cc0bb 加试验打包脚本）
+          一、将服务端和 Node 两个 ZIP 解压进同一个文件夹。node.exe 应位于 pi-roam.cmd 旁边。
+          如果不解压 Node 包，则必须已有支持的 Node 26.15.1+，并能从 PATH 找到 node.exe。
+          二、在 PowerShell 中进入该目录，执行：
+            .\pi-roam.cmd --version
+            .\pi-roam.cmd --dir D:\PigHubTrialData --port 0
+          三、使用单独的测试数据目录并启动后，安装随包附带的插件：
+            powershell -NoProfile -File .\install-bundled-plugins.ps1 -InstanceDir D:\PigHubTrialData
+          必须先安装共享的 extensions 源（Forge Editor/Pigdev），再安装 ui、git、usage、explorer、space、preview 各独立源。
+          此脚本不启动服务、不修改实例目录，只对明确指定且已经运行的实例执行原生插件安装。
+          四、Desktop 安装包单独提供；启动 Desktop 前设置 PI_DESKTOP_CLI 环境变量为 pi-roam.cmd 的绝对路径。
+          例如 PowerShell: $env:PI_DESKTOP_CLI = 'D:\PigHub\Server\pi-roam.cmd'
+          由同一 PowerShell 启动安装好的桌面应用（仅继承本进程环境），在桌面管理面板使用单独目录的实例。
+          推荐分开保存代码仓库、发行程序和实例数据。不要让开发版和试验版同时写入同一个实例数据库。
+          只带本机 Windows x64 daemon，不带其他远程平台 daemon。Git、语言运行环境和外部 LSP、WebView2、用户账号授权均不随服务端 ZIP 提供。
+          '@ | Set-Content "$docs\README-TRIAL.txt" -Encoding utf8
+          @'
+          param([Parameter(Mandatory=$true)][string]$InstanceDir)
+          $ErrorActionPreference = 'Stop'
+          $cli = Join-Path $PSScriptRoot 'pi-roam.cmd'
+          $target = (Resolve-Path -LiteralPath $InstanceDir).Path
+          & $cli status --dir $target
+          if ($LASTEXITCODE -ne 0) { throw '请先启动明确指定的独立测试实例。' }
+          $sources = @('extensions','extensions\forge\ui','extensions\forge\git','extensions\forge\usage','extensions\forge\explorer','extensions\forge\space','extensions\forge\preview')
+          foreach ($source in $sources) {
+            $path = Join-Path $PSScriptRoot $source
+            & $cli plugin install $path --dir $target --yes
+            if ($LASTEXITCODE -ne 0) { throw "插件安装失败：$source" }
+          }
+          '@ | Set-Content "$docs\install-bundled-plugins.ps1" -Encoding utf8BOM
+          Push-Location $docs
+          try {
+            7z u -tzip -mx=7 $server README-TRIAL.txt install-bundled-plugins.ps1 | Out-Null
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          } finally { Pop-Location }
+          Add-Type -AssemblyName System.IO.Compression.FileSystem
+          $zip = [System.IO.Compression.ZipFile]::OpenRead($server)
+          try {
+            $groups = $zip.Entries | Where-Object {$_.Name -ne ''} | Group-Object {
+              $path = $_.FullName.Replace('\','/')
+              if ($path.StartsWith('node_modules/@earendil-works/pi-roam/dist/')) {'Roam compiled dist'}
+              elseif ($path.StartsWith('node_modules/@earendil-works/pi-roam/')) {'Roam other shipped files'}
+              elseif ($path.StartsWith('node_modules/@earendil-works/pi-env/bin/')) {'Windows native daemon'}
+              elseif ($path.StartsWith('extensions/')) {
+                if ($path -match '/node_modules/') {'Extension npm dependencies'} else {'Forge/Pigdev plugin source'}
+              } elseif ($path.StartsWith('node_modules/')) {'Roam other production dependencies'} else {'Launcher and metadata'}
+            }
+            $details = @($groups | ForEach-Object {
+              [pscustomobject]@{ category=$_.Name; bytes=($_.Group|Measure-Object Length -Sum).Sum; compressed_bytes=($_.Group|Measure-Object CompressedLength -Sum).Sum; entries=$_.Count }
+            })
+          } finally { $zip.Dispose() }
+          $metadata = [ordered]@{ build_commit='5cfa2f3f14390b977855851c50985b91e958e834'; repack_commit=$env:GITHUB_SHA; server_uncompressed_bytes=($details|Measure-Object bytes -Sum).Sum; categories=$details }
+          $metadata | ConvertTo-Json -Depth 5 | Tee-Object -FilePath "$out\contents.json"
+          Get-ChildItem "$out\*.zip" | ForEach-Object {
+            $hash=Get-FileHash -Algorithm SHA256 $_.FullName
+            "{0}  {1}  {2} bytes" -f $hash.Hash.ToLower(), $_.Name, $_.Length
+          } | Tee-Object -FilePath "$out\SHA256SUMS.txt"
+      - name: Verify the final extracted package
+        shell: pwsh
+        run: |
+          $out = "$env:RUNNER_TEMP\validated"
+          $extract = "$env:RUNNER_TEMP\pighub-final"
+          7z x "$out\PigHub-Server-win-x64.zip" "-o$extract" | Out-Null
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          7z x "$base\PigHub-Node-26.15.1-win-x64.zip" "-o$extract" | Out-Null
+          7z x "$out\PigHub-Node-26.15.1-win-x64.zip" "-o$extract" | Out-Null
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           $cli = "$extract\pi-roam.cmd"
-          function safe-log($file) {
-            Get-Content $file | ForEach-Object { $_ -replace 'https?://[^\s"<>]+','[URL]' }
-          }
-          $fixture = "$env:RUNNER_TEMP\fixture-shared"
-          try {
-            & $cli --dir $fixture --port 0 *> "$base\start.log"
-            if ($LASTEXITCODE -ne 0) { throw 'Isolated server start failed' }
-            & $cli plugin check "$extract\extensions" --json *> "$base\check.log"
-            safe-log "$base\check.log"
-            & $cli plugin install "$extract\extensions" --dir $fixture --yes *> "$base\install.log"
-            $code=$LASTEXITCODE
-            Write-Output "Shared source install exit: $code"
-            safe-log "$base\install.log"
-            if ($code -ne 0) { throw 'shared source install failed' }
-            foreach ($name in @('ui','git','usage','explorer','space','preview')) {
-              & $cli plugin install "$extract\extensions\forge\$name" --dir $fixture --yes *> "$base\plugin-$name.log"
-              if ($LASTEXITCODE -ne 0) { safe-log "$base\plugin-$name.log"; throw "plugin install $name failed" }
-              Write-Output "Installed forge.$name"
+          & $cli --version
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $fixture = "$env:RUNNER_TEMP\fixture-final"
+          function Assert-Plugins {
+            $listed = (& $cli plugin list --dir $fixture --json | Out-String) | ConvertFrom-Json
+            $expected = @('forge.editor','forge.ui','forge.git','forge.usage','forge.explorer','forge.space','forge.preview','pigdev.csharp','pigdev.godot','pigdev.godotscript','pigdev.html-css','pigdev.javascript-typescript','pigdev.json','pigdev.yaml')
+            foreach ($name in $expected) {
+              $row = $listed.plugins | Where-Object {$_.name -eq $name}
+              if ($null -eq $row -or $row.state -ne 'loaded') { throw "Not loaded: $name" }
             }
-            & $cli plugin list --dir $fixture --json *> "$base\list.log"
-            safe-log "$base\list.log"
+            Write-Output "$($expected.Count)/$($expected.Count) bundled Forge/Pigdev plugins loaded."
+          }
+          try {
+            & $cli --dir $fixture --port 0 *> "$env:RUNNER_TEMP\start-fixture.log"
+            if ($LASTEXITCODE -ne 0) { throw 'Isolated service start failed' }
+            & powershell -NoProfile -ExecutionPolicy Bypass -File "$extract\install-bundled-plugins.ps1" -InstanceDir $fixture *> "$env:RUNNER_TEMP\install-fixture.log"
+            if ($LASTEXITCODE -ne 0) {
+              Get-Content "$env:RUNNER_TEMP\install-fixture.log" | ForEach-Object { $_ -replace 'https?://[^\s"<>]+','[URL]' }
+              throw 'Bundled plugin install failed'
+            }
+            Assert-Plugins
+            & $cli restart --dir $fixture *> "$env:RUNNER_TEMP\restart-fixture.log"
+            if ($LASTEXITCODE -ne 0) { throw 'Isolated restart failed' }
+            Assert-Plugins
           } finally {
             & $cli stop --dir $fixture *> $null
           }
+      - name: Upload validated server and runtime packages
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: PigHub-server-win-x64-validated-trial
+          path: ${{ runner.temp }}/validated/
+          compression-level: 0
+          if-no-files-found: error
