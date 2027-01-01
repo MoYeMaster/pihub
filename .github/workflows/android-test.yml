@@ -59,4 +59,4 @@ jobs:
           PI_ROAM_BROWSER_TESTS: '1'
         run: |
           export CHROMIUM_BIN="$(command -v google-chrome)"
-          npm test -- --concurrency 1 test/server-listen-host.test.ts plugins/sign-in/test/device-link.test.ts plugins/sign-in/test/link-page.test.ts test/forge-phone.test.ts test/forge-rail-layout.test.ts
+          npm test -- --concurrency 1 test/server-listen-host.test.ts plugins/sign-in/test/device-link.test.ts plugins/sign-in/test/link-page.test.ts plugins/coding/test/session-strip.component.test.tsx test/forge-phone.test.ts test/forge-rail-layout.test.ts

@@ -8,6 +8,7 @@ import { type Pane, PaneShown } from "@earendil-works/pi-roam/v1/web/layout";
 import { TRANSCRIPT } from "./area-grid.ts";
 import styles from "./coding.module.css";
 import { SessionStripView } from "./contract.web.ts";
+import { SessionStripViewImpl } from "./session-strip-view.tsx";
 import type { SessionTabs } from "./session-tabs.ts";
 
 /** The strip over `tabs`, then the shown one of `panes` (the transcript's and the views' the area draws), in tab order. */
@@ -16,7 +17,7 @@ export function SessionStrip({ panes, tabs }: { readonly panes: readonly Pane[];
 	const byId = new Map(panes.map((pane) => [pane.pane, pane]));
 	return (
 		<Tabs.Root className={styles.stripForm} data-coding-strip-form="" value={shown}>
-			<SessionStripView tabs={tabs} />
+			<SessionStripView tabs={tabs} BuiltIn={SessionStripViewImpl} />
 			{tabs.views.map(({ pane: id }) => {
 				// Every tab is one of the panes: the model is made of them.
 				const pane = byId.get(id)!;

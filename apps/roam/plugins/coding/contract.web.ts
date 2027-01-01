@@ -256,9 +256,12 @@ export const CodingScreenTitle = codingWeb.component<CodingScreenTitleProps>("sc
  * "+" for side entries and unopened things), over the area's tabs (`SessionTabs`, the same model
  * `useSessionTabs` gives anywhere in the area). A replacement may draw nothing here and the tabs elsewhere: Back from
  * any view returns to the transcript. The built-in tab is an Elanor `Tabs.Tab`: the area holds the strip in
- * `Tabs.Root`, its value the shown pane.
+ * `Tabs.Root`, its value the shown pane. A replacement can delegate to BuiltIn when it is not handling this session.
  */
-export const SessionStripView = codingWeb.component<{ readonly tabs: SessionTabs }>("session-strip-view");
+export const SessionStripView = codingWeb.component<{
+	readonly tabs: SessionTabs;
+	readonly BuiltIn: ComponentType<{ readonly tabs: SessionTabs }>;
+}>("session-strip-view");
 
 /**
  * Who is in a session, the chip above its composer (`session-here.tsx`): the others here, how many have access, or,

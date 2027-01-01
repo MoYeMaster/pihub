@@ -1,8 +1,12 @@
 // Reuse both project tab stores without moving a tab or changing the desktop split.
 import type { ThingId, WorkspaceId } from "@earendil-works/pi-roam/v1";
-import { useEffect, useState } from "react";
+import { createPortal } from "@earendil-works/pi-roam/v1/web";
+import type { SessionTabs } from "@earendil-works/pi-roam/v1/web/coding";
+import { usePaneShown } from "@earendil-works/pi-roam/v1/web/layout";
+import { type ComponentType, useContext, useEffect, useState } from "react";
+import { SessionViewMenu } from "./dock.tsx";
 import type { DockZone } from "./dock-splitter.tsx";
-import { ProjectTabItems, ProjectTabPanels, useProjectTabs } from "./project-tabs.tsx";
+import { EmbeddedSession, ProjectTabItems, ProjectTabPanels, useProjectTabs } from "./project-tabs.tsx";
 import { TabStrip } from "./tab-strip.tsx";
 
 export function PhoneTabs({ workspace, existing, zone, show }: {
@@ -44,4 +48,14 @@ export function PhoneTabs({ workspace, existing, zone, show }: {
       <ProjectTabPanels tabs={files} workspace={workspace} zone="workspace" hidden={zone !== "workspace"} viewTools={viewTools} saveTarget={saveTarget} />
     </div>
   </>;
+}
+
+/** The native phone session uses SessionStripView, not desktop PaneLayout.
+ * Move its view actions into the project toolbar only for an embedded session.
+ */
+export function PhoneSessionStrip({ tabs, BuiltIn }: { readonly tabs: SessionTabs; readonly BuiltIn?: ComponentType<{ readonly tabs: SessionTabs }> }) {
+  const embedded = useContext(EmbeddedSession);
+  const shown = usePaneShown();
+  if (!embedded) return BuiltIn ? <BuiltIn tabs={tabs} /> : <div className="forge-phone-tools"><SessionViewMenu /></div>;
+  return shown && embedded.viewTools ? createPortal(<SessionViewMenu />, embedded.viewTools) : null;
 }
