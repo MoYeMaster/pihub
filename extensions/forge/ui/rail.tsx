@@ -1,18 +1,18 @@
 import { useProjectGit } from "./git-workbench.tsx";
 import { HoverTip } from "./tooltip.tsx";
 import { Button, Sidebar } from "@earendil-works/elanor-react";
-import { PI_WORKSPACE, type WorkspaceId } from "@earendil-works/pi-roam/v1";
+import { compareNames, PI_WORKSPACE, type RolePlaceRow, RolePlaces, type WorkspaceId } from "@earendil-works/pi-roam/v1";
 import { Project } from "@earendil-works/pi-roam/v1/coding";
 import { SessionWorkspace } from "@earendil-works/pi-roam/v1/sessions";
 import {
   AddIcon, AppsIcon, ChatBubbleIcon, ChevronLeftIcon, ChevronRightIcon, DockToRightIcon, EditIcon, FolderIcon, FolderOpenIcon, InboxIcon, KeyboardArrowDownIcon,
-  Menu, PiMark, RefreshIcon, SettingsIcon, SheetFrame, createPortal, homePath, useLinkHref, useLinks,
-  useAction, useMessageText, useNarrowViewport, usePageSlot, useRegistry, useWorkspace,
+  ErrorLine, Menu, PiMark, RefreshIcon, SettingsIcon, SheetFrame, createPortal, homePath, useLinkHref, useLinks,
+  useAction, useHeld, useMessageText, useNarrowViewport, usePageSlot, useRegistry, useWorkspace,
 } from "@earendil-works/pi-roam/v1/web";
 import {
   TitleBarItem, type TitleBarViewProps, useTitleRowRegion,
 } from "@earendil-works/pi-roam/v1/web/chrome";
-import { type RailFootModel, type RailModel, type RailRow } from "@earendil-works/pi-roam/v1/web/coding";
+import { type RailFootModel, type RailModel } from "@earendil-works/pi-roam/v1/web/coding";
 import { CommandMenuButton } from "@earendil-works/pi-roam/v1/web/commands";
 import { useRoute } from "@earendil-works/pi-roam/v1/web/kit";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useState } from "react";
@@ -24,7 +24,9 @@ import { RailShortcuts } from "./rail-shortcuts.tsx";
 import { RailNew, useNewTabs, useProjectContentKind } from "./rail-new.tsx";
 import { rowReference, useAddToChatOption } from "./sidebar-chat.tsx";
 import { CurrentProject, useOpenProjectSessionTab, useProjectTabs } from "./project-tabs.tsx";
-import { canCategorize, FolderEditor, type FolderEdit, RailProjectItems, railItemKey, useRailFolders } from "./rail-folders.tsx";
+import { canCategorize, FolderEditor, type FolderEdit, RailProjectItems, railItemKey } from "./rail-folders.tsx";
+import { useRailFolders } from "./rail-folders-state.ts";
+import { useRailImport } from "./rail-import.ts";
 import { RailSplit } from "./rail-split.tsx";
 import { useProjectSidebarTools } from "./sidebar-sections.tsx";
 import { openInbox, openLayoutSettings, openSettings } from "./settings-window.tsx";
@@ -39,7 +41,8 @@ const PROJECT_PICKER = "forge.ui.projects";
 const SIDEBAR_TOGGLE = "forge.ui.sidebar";
 const SEARCH = "pi.coding.search";
 const builtInTreeSections = new Set<string>(["pi.coding.pinned-section", "pi.coding.places"]);
-type ProjectRow = Extract<RailRow, { kind: "workspace" }>;
+const projectList = { under: PI_WORKSPACE, kind: Project.name, containers: false, makes: "", activity: false };
+const readProjects = ["list"] as const;
 type ProjectHistory = { active: string; recent: string[] };
 const emptyHistory: ProjectHistory = { active: "", recent: [] };
 const RecentProjects = ui.pageSlot("recent-projects", {
@@ -103,7 +106,11 @@ function HistoryButtons() {
 
 export function ProjectRail({ model }: { model: RailModel }) {
   const { root, rootPath, source } = model;
-  const level = source.useLevel(root, rootPath);
+  // The current rail root is an address choice, not the boundary of the signed-in person's project catalog.
+  const projectHold = useHeld(RolePlaces, projectList, readProjects);
+  const projectRows = projectHold.kind === "ready" ? projectHold.held.data.list.rows : undefined;
+  const projects = useMemo(() => projectRows?.toSorted(compareNames) ?? [], [projectRows]);
+  const projectsById = useMemo(() => new Map<string, RolePlaceRow>(projects.map((row) => [row.workspace, row])), [projects]);
   const rootFacts = source.useFacts(root);
   const route = useRoute();
   const links = useLinks();
@@ -119,9 +126,9 @@ export function ProjectRail({ model }: { model: RailModel }) {
   const [query, setQuery] = useState("");
   const [rail, setRail] = useState<HTMLElement | null>(null);
   const [compactRail, setCompactRail] = useState<HTMLElement | null>(null);
-  const projects = level.kind === "ready" ? model.level(level.value).places.filter(isProject) : [];
-  const pathProject = projects.find(({ workspace }) => route.kind === "target" && route.path.includes(workspace));
-  const active = pathProject ?? projects.find(({ workspace }) => workspace === history.active);
+  const pathProject = route.kind === "target" ? route.path.reduce<RolePlaceRow | undefined>((project, workspace) =>
+    projectsById.get(workspace) ?? project, undefined) : undefined;
+  const active = pathProject ?? projectsById.get(history.active);
   const activeId = active?.workspace;
   const opened = useWorkspace(route.kind === "target" ? route.target.workspace : undefined, ["info"] as const);
   const info = opened.kind === "ready" ? opened.held.data.info : undefined;
@@ -129,7 +136,7 @@ export function ProjectRail({ model }: { model: RailModel }) {
   const nested = source.useFacts(pathProject && candidate !== activeId ? candidate : undefined);
   const at = nested.kind === "ready" && nested.value.kind === Project.name && candidate ? candidate : activeId ?? root;
   const folderPath = route.kind === "target" && route.path.includes(at)
-    ? route.path.slice(0, route.path.indexOf(at) + 1) : active?.path ?? rootPath;
+    ? route.path.slice(0, route.path.indexOf(at) + 1) : active?.path.map(({ workspace }) => workspace) ?? rootPath;
   const [, setCurrentProject] = usePageSlot(CurrentProject);
   useLayoutEffect(() => { setCurrentProject(at); }, [at, setCurrentProject]);
   const leftTabs = useProjectTabs(at, "session");
@@ -165,14 +172,18 @@ export function ProjectRail({ model }: { model: RailModel }) {
     : latestSession?.kind === "workspace" ? { workspace: latestSession.workspace, name: latestSession.name } : undefined;
   const tools = useProjectSidebarTools(at, toolSession);
   const git = useProjectGit();
-  const folders = useRailFolders(at);
+  const migration = useRailImport();
+  const folders = useRailFolders(at, migration.ready);
   const editFolder = useCallback((editing?: FolderEdit) => {
     setFolderEditor(editing ? { workspace: at, editing } : undefined);
   }, [at]);
   const canMakeProject = rootFacts.kind === "ready" && rootFacts.value.makes.includes(Project.name);
-  const recent = history.recent.flatMap((id) => projects.filter(({ workspace }) => workspace === id));
+  const recent = history.recent.flatMap((id) => {
+    const project = projectsById.get(id);
+    return project ? [project] : [];
+  });
   const workspaceTarget = (workspace: WorkspaceId) => ({ kind: "workspace" as const, workspace });
-  const select = (project: ProjectRow | undefined) => {
+  const select = (project: RolePlaceRow | undefined) => {
     const id = project?.workspace ?? "";
     setHistory({ active: id, recent: id ? [id, ...history.recent.filter((item) => item !== id)].slice(0, 5) : history.recent });
     setOpening(false);
@@ -219,7 +230,7 @@ export function ProjectRail({ model }: { model: RailModel }) {
           { kind: "component", workspace: at, thing: row.thing, thingKind: row.thingKind, name: row.name } :
           row.workspaceKind === SessionWorkspace.name ? { kind: "session", workspace: at, session: row.workspace, name: row.name } : undefined;
         const region = target ? sidebarRegion(target) : { area: "project", id: row.workspace, name: row.name, workspace: at };
-        if (canCategorize(row, at, hasTabView)) items.push({
+        if (folders.ready && canCategorize(row, at, hasTabView)) items.push({
           id: "forge.ui.move-to-folder", kind: "run", title: settingsTitle.message("moveToFolder"), icon: FolderOpenIcon,
           danger: false, run: async () => editFolder({ kind: "move", item: railItemKey(row), name: row.name }),
         });
@@ -246,13 +257,13 @@ export function ProjectRail({ model }: { model: RailModel }) {
       return look.lead === "disclosure" ? { ...look, lead: look.mark ? "none" : "icon" } : look;
     },
   }), [model, at, hasTabView, editFolder, menuActions, regionActions, addToChat, hasLocalSelection, selectedSession?.session,
-    routedSession, routedChatClosed]);
+    routedSession, routedChatClosed, folders.ready]);
   const browserModel = useMemo(() => ({ ...model, state: visibleModel.state }), [model, visibleModel.state]);
   const newRow = <RailNew compact={compactRail !== null} creation={creation} />;
   const openProjectSettings = () => openSettings(workspaceTarget(at));
   const projectTarget = { kind: "project" as const, workspace: at, name: projectName };
   const projectMenu: SidebarOption[] = [
-    { id: "new-folder", title: "新建组", Icon: FolderIcon, run: () => editFolder({ kind: "name" }) },
+    { id: "new-folder", title: "新建组", Icon: FolderIcon, disabled: !folders.ready, run: () => editFolder({ kind: "name" }) },
     ...creation.quick,
     ...(creation.more ? [creation.more] : []),
     ...(renameProject ? [{ id: "rename-project", title: "重命名项目…", Icon: EditIcon, run: () => setRenaming(at) }] : []),
@@ -272,7 +283,7 @@ export function ProjectRail({ model }: { model: RailModel }) {
         items={projectMenu}>{trigger}</SidebarContextMenu>}
       upperTools={<>
         {!compactRail && newRow}
-        <HoverTip text="新建组"><button className="forge-ui-icon" type="button" aria-label="新建组"
+        <HoverTip text="新建组"><button className="forge-ui-icon" type="button" aria-label="新建组" disabled={!folders.ready}
           onClick={() => editFolder({ kind: "name" })}><FolderIcon /></button></HoverTip>
       </>}
       upperActions={
@@ -290,6 +301,8 @@ export function ProjectRail({ model }: { model: RailModel }) {
                 if (result.kind === "done") setRenaming(undefined);
               });
             }} />}
+          <ErrorLine text={migration.error ?? folders.error} />
+          {migration.warning && <p role="status">{migration.warning}</p>}
           <RailProjectItems key={at} workspace={at} path={folderPath} model={visibleModel}
             layout={folders} hasTabView={hasTabView} edit={editFolder} openSession={openSession}
             editing={folderEditor?.workspace === at && folderEditor.editing.kind === "name" ? folderEditor.editing : undefined}
@@ -360,6 +373,8 @@ export function ProjectRail({ model }: { model: RailModel }) {
         <SheetFrame title="打开项目" onClose={() => setOpening(false)}>
           <div className="forge-ui-project-picker">
             <input aria-label="搜索项目" placeholder="搜索项目" value={query} onChange={(event) => setQuery(event.currentTarget.value)} />
+            {projectHold.kind === "loading" && <p role="status">正在读取项目…</p>}
+            <ErrorLine text={projectHold.kind === "failed" ? projectHold.error : projectHold.kind === "unavailable" ? projectHold.why : undefined} />
             {projects.filter(({ name }) => name.toLowerCase().includes(query.trim().toLowerCase())).map((project) => (
               <Button key={project.workspace} hierarchy="tertiary" iconStart={<FolderOpenIcon />} onClick={() => select(project)}>
                 {project.name}
@@ -380,10 +395,6 @@ export function ProjectRail({ model }: { model: RailModel }) {
       )}
     </div>
   );
-}
-
-function isProject(row: RailRow): row is ProjectRow {
-  return row.kind === "workspace" && row.workspaceKind === Project.name;
 }
 
 export function RailFoot({ model }: { model: RailFootModel }) {

@@ -8,17 +8,7 @@
 		"frontendDist": "../dist"
 	},
 	"app": {
-		"windows": [
-			{
-				"label": "main",
-				"title": "Pi Roam Desktop",
-				"width": 860,
-				"height": 620,
-				"minWidth": 680,
-				"minHeight": 460,
-				"visible": false
-			}
-		],
+		"windows": [],
 		"security": { "csp": "default-src 'self'; connect-src ipc: http://ipc.localhost; style-src 'self' 'unsafe-inline'" }
 	},
 	"bundle": {

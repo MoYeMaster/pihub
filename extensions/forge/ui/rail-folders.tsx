@@ -3,55 +3,18 @@ import type { KindName, WorkspaceId } from "@earendil-works/pi-roam/v1";
 import { Project } from "@earendil-works/pi-roam/v1/coding";
 import { SessionWorkspace } from "@earendil-works/pi-roam/v1/sessions";
 import {
-  ArrowUpwardIcon, CheckIcon, ChevronRightIcon, DeleteIcon, EditIcon, FolderIcon, FolderOpenIcon,
-  Menu, MoreHorizIcon, SheetFrame, createPortal, slotOf, useHost, usePageSlot,
+  ArrowUpwardIcon, CheckIcon, ChevronRightIcon, DeleteIcon, EditIcon, ErrorLine, FolderIcon, FolderOpenIcon,
+  Menu, MoreHorizIcon, SheetFrame, createPortal,
 } from "@earendil-works/pi-roam/v1/web";
 import { type RailModel, type RailRow, RailRowView } from "@earendil-works/pi-roam/v1/web/coding";
-import { type DragEvent, Fragment, type ReactNode, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { type DragEvent, Fragment, type ReactNode, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { rowReference, SidebarReferenceButton, useAddToChatOption } from "./sidebar-chat.tsx";
 import { InlineSidebarName, SidebarContextMenu, type SidebarOption } from "./sidebar-menu.tsx";
-import { ui } from "./settings.tsx";
+import type { useRailFolders } from "./rail-folders-state.ts";
 import {
-  canMoveNode, folderIdOfGroup, groupKey, isGroupKey, moveNode, parentOf, RAIL_ROOT,
-  rawTree, reconcileTree, removeNode, sameTree, type RailFolder, type RailTree,
+  canMoveNode, folderIdOfGroup, groupKey, isGroupKey, parentOf, RAIL_ROOT,
+  reconcileTree, type RailFolder as Folder,
 } from "./rail-tree.ts";
-
-type Folder = RailFolder;
-type Folders = {
-  folders: Folder[];
-  membership?: Record<string, string>;
-  tree?: RailTree;
-  collapsed?: Record<string, boolean>;
-};
-const empty: Folders = { folders: [], tree: { [RAIL_ROOT]: [] } };
-const FolderSlot = ui.pageSlot("project-categories", {
-  initial: empty,
-  stored: {
-    // Version 1 also reads older membership-only values; `tree` and `collapsed` are additive.
-    version: 1,
-    parse(value: unknown): Folders {
-      const saved = value as Partial<Folders> | null;
-      const folders = Array.isArray(saved?.folders) ? saved.folders.filter((folder) =>
-        folder && typeof folder.id === "string" && typeof folder.name === "string" && folder.name.trim()).map(({ id, name, closed }) => ({
-          id, name, ...(closed === true ? { closed: true } : {}),
-        })) : [];
-      const ids = new Set(folders.map(({ id }) => id));
-      const membership = Object.fromEntries(Object.entries(saved?.membership ?? {}).filter(([, id]) => ids.has(id)));
-      const tree = saved?.tree && typeof saved.tree === "object"
-        ? Object.fromEntries(Object.entries(saved.tree).flatMap(([container, keys]) => Array.isArray(keys)
-          ? [[container, keys.filter((key): key is string => typeof key === "string")]]
-          : []))
-        : undefined;
-      const collapsed = saved?.collapsed && typeof saved.collapsed === "object"
-        ? Object.fromEntries(Object.entries(saved.collapsed).filter(([key, value]) => key && value === true))
-        : undefined;
-      return {
-        folders, membership, ...(tree ? { tree } : {}),
-        ...(collapsed && Object.keys(collapsed).length > 0 ? { collapsed } : {}),
-      };
-    },
-  },
-});
 
 export function railItemKey(row: RailRow) {
   return row.kind === "thing" ? `thing:${row.thing}` : `session:${row.workspace}`;
@@ -63,126 +26,6 @@ export function canCategorize(row: RailRow, workspace: WorkspaceId, hasTabView: 
   return true;
 }
 
-function treeFrom(previous: Folders): RailTree {
-  return rawTree(previous.folders, previous.membership ?? {}, previous.tree);
-}
-
-function openedFolders(folders: Folder[], parent: string) {
-  return parent === RAIL_ROOT ? folders : folders.map((folder) => folder.id === parent && folder.closed ? { ...folder, closed: false } : folder);
-}
-
-function openedContainers(previous: Folders, parent: string): Folders {
-  if (parent === RAIL_ROOT) return previous;
-  if (previous.folders.some(({ id }) => id === parent)) {
-    return { ...previous, folders: openedFolders(previous.folders, parent) };
-  }
-  if (previous.collapsed?.[parent]) {
-    const collapsed = { ...previous.collapsed };
-    delete collapsed[parent];
-    return { ...previous, collapsed };
-  }
-  return previous;
-}
-
-export function useRailFolders(workspace: WorkspaceId) {
-  const host = useHost();
-  const handle = useMemo(() => slotOf(host, FolderSlot, workspace), [host, workspace]);
-  const [state, save] = usePageSlot(FolderSlot, workspace);
-  const ready = useSyncExternalStore(handle.subscribe, handle.ready, handle.ready);
-  const removed = useMemo(() => new Set<string>(), [workspace]);
-  return useMemo(() => {
-    const read = () => treeFrom(state);
-    const assign = (key: string, parent?: string) => save((previous) => {
-      const target = parent ?? RAIL_ROOT;
-      const tree = treeFrom(previous);
-      if (!canMoveNode(tree, previous.folders, key, target)) return previous;
-      const existing = parentOf(tree, key);
-      const opened = openedContainers(previous, target);
-      if (existing?.parent === target && existing.index === (tree[target]?.length ?? 1) - 1) return opened;
-      return { ...opened, tree: moveNode(tree, key, target, (tree[target] ?? []).length) };
-    });
-    return {
-      ready,
-      folders: state.folders,
-      tree: read(),
-      wasRemoved: (key: string) => removed.has(key),
-      closed(key: string) {
-        if (isGroupKey(key)) return state.folders.find(({ id }) => id === folderIdOfGroup(key))?.closed === true;
-        return state.collapsed?.[key] === true;
-      },
-      syncTree(visible: readonly string[]) {
-        save((previous) => {
-          const tree = reconcileTree(previous.folders, treeFrom(previous), visible.filter((key) => !removed.has(key)));
-          return sameTree(previous.tree, tree) ? previous : { ...previous, tree };
-        });
-      },
-      confirmRemoval(key: string) {
-        // The native remove call can settle before the rail's live rows update.
-        removed.add(key);
-        save((previous) => {
-          const base = treeFrom(previous);
-          const tree = removeNode(base, key);
-          if (base === tree) return previous;
-          const collapsed = { ...previous.collapsed };
-          delete collapsed[key];
-          return { ...previous, tree, collapsed };
-        });
-      },
-      parentOf(key: string) {
-        const parent = parentOf(read(), key)?.parent;
-        return parent === RAIL_ROOT ? undefined : parent;
-      },
-      canAssign(key: string, parent?: string) {
-        return canMoveNode(read(), state.folders, key, parent ?? RAIL_ROOT);
-      },
-      assign,
-      move(key: string, parent: string, index: number) {
-        save((previous) => {
-          const tree = treeFrom(previous);
-          if (!canMoveNode(tree, previous.folders, key, parent)) return previous;
-          const next = moveNode(tree, key, parent, index);
-          return sameTree(tree, next) ? previous : { ...openedContainers(previous, parent), tree: next };
-        });
-      },
-      add(name: string, item?: string) {
-        const id = crypto.randomUUID();
-        save((previous) => {
-          const base = treeFrom(previous);
-          const tree: Record<string, readonly string[]> = { ...base, [RAIL_ROOT]: [...(base[RAIL_ROOT] ?? []), groupKey(id)], [id]: [] };
-          const withItem = item !== undefined && canMoveNode(tree, [...previous.folders, { id, name }], item, id)
-            ? moveNode(tree, item, id, 0) : tree;
-          return { ...previous, folders: [...previous.folders, { id, name }], tree: withItem };
-        });
-      },
-      rename(id: string, name: string) {
-        save((previous) => ({ ...previous, folders: previous.folders.map((folder) => folder.id === id ? { ...folder, name } : folder) }));
-      },
-      toggle(id: string) {
-        save((previous) => ({ ...previous, folders: previous.folders.map((folder) => folder.id === id ? { ...folder, closed: !folder.closed } : folder) }));
-      },
-      toggleNode(key: string) {
-        if (isGroupKey(key)) {
-          const id = folderIdOfGroup(key)!;
-          save((previous) => ({ ...previous, folders: previous.folders.map((folder) => folder.id === id ? { ...folder, closed: !folder.closed } : folder) }));
-          return;
-        }
-        save((previous) => {
-          const collapsed = { ...previous.collapsed };
-          if (collapsed[key]) delete collapsed[key];
-          else collapsed[key] = true;
-          return { ...previous, collapsed: Object.keys(collapsed).length > 0 ? collapsed : undefined };
-        });
-      },
-      remove(id: string) {
-        save((previous) => {
-          const tree = removeNode(treeFrom(previous), groupKey(id), id);
-          return { ...previous, folders: previous.folders.filter((folder) => folder.id !== id), tree };
-        });
-      },
-    };
-  }, [state, save, ready, removed]);
-}
-
 type Layout = ReturnType<typeof useRailFolders>;
 export type FolderEdit =
   | { kind: "name"; folder?: Folder; item?: string }
@@ -192,17 +35,18 @@ export function FolderEditor({ editing, layout, change }: {
   editing: Extract<FolderEdit, { kind: "move" }>; layout: Layout; change: (editing?: FolderEdit) => void;
 }) {
   const current = layout.parentOf(editing.item);
-  const move = (parent?: string) => { layout.assign(editing.item, parent); change(); };
+  const move = async (parent?: string) => { if (await layout.assign(editing.item, parent)) change(); };
   return (
     <SheetFrame title="移到组" onClose={() => change()}>
       <div className="forge-ui-folder-picker">
         <p>{editing.name}</p>
+        <ErrorLine text={layout.error} />
         {layout.folders.filter(({ id }) => layout.canAssign(editing.item, id)).map(({ id, name }) => (
           <Button key={id} hierarchy="tertiary" iconStart={current === id ? <CheckIcon /> : <FolderIcon />}
             onClick={() => move(id)}>{name}</Button>
         ))}
         {current && <Button hierarchy="tertiary" iconStart={<ArrowUpwardIcon />} onClick={() => move()}>移到顶层</Button>}
-        <Button hierarchy="tertiary" iconStart={<FolderOpenIcon />} onClick={() => change({ kind: "name", item: editing.item })}>
+        <Button hierarchy="tertiary" disabled={!layout.ready} iconStart={<FolderOpenIcon />} onClick={() => change({ kind: "name", item: editing.item })}>
           新建组…
         </Button>
       </div>
@@ -216,15 +60,15 @@ function FolderNameForm({ editing, layout, onClose }: {
   const [error, setError] = useState<string>();
   return (
     <InlineSidebarName label="组名称" initial={editing.folder?.name}
-      error={error} cancel={onClose} commit={(name) => {
+      pending={layout.pending || !layout.ready} error={error ?? layout.error} cancel={onClose} commit={(name) => {
+        setError(undefined);
         if (layout.folders.some((folder) =>
           folder.id !== editing.folder?.id && folder.name.localeCompare(name, undefined, { sensitivity: "accent" }) === 0)) {
           setError("已有同名组。");
           return;
         }
-        if (editing.folder) layout.rename(editing.folder.id, name);
-        else layout.add(name, editing.item);
-        onClose();
+        const save = editing.folder ? layout.rename(editing.folder.id, name) : layout.add(name, editing.item);
+        void save.then((saved) => { if (saved) onClose(); });
       }} />
   );
 }
@@ -249,7 +93,7 @@ function ProjectReferenceRow({ name, option, children }: { name: string; option?
   </div>;
 }
 
-type DropTarget = { parent: string; index: number; targetKey?: string; placement?: "before" | "after" | "inside" };
+type DropTarget = { parent: string; targetKey?: string; placement?: "before" | "after" | "inside" };
 
 export function RailProjectItems({ workspace, path, model, layout, hasTabView, editing, edit, openThing, openSession }: {
   workspace: WorkspaceId;
@@ -274,13 +118,9 @@ export function RailProjectItems({ workspace, path, model, layout, hasTabView, e
     ...(level?.places.filter((row) => workspace !== model.root || row.kind !== "workspace" ||
       row.workspaceKind !== Project.name) ?? []),
   ];
-  const rowByKey = new Map(rows.map((row) => [railItemKey(row), row]));
+  const rowByKey = new Map(rows.filter((row) => !layout.wasRemoved(railItemKey(row))).map((row) => [railItemKey(row), row]));
   const itemKeys = rows.map(railItemKey).filter((key) => !layout.wasRemoved(key));
   const tree = reconcileTree(layout.folders, layout.tree, itemKeys);
-  const loaded = held.kind === "ready" && things.kind === "ready";
-  useEffect(() => {
-    if (layout.ready && loaded && !sameTree(layout.tree, tree)) layout.syncTree(itemKeys);
-  }, [layout, loaded, itemKeys, tree]);
   const folderById = useMemo(() => new Map(layout.folders.map((folder) => [folder.id, folder])), [layout.folders]);
   const rowModel = useMemo<RailModel>(() => ({
     ...model,
@@ -294,7 +134,7 @@ export function RailProjectItems({ workspace, path, model, layout, hasTabView, e
           const dialog = item.dialog;
           return { ...item, dialog: { ...dialog, async remove(ctx) {
             const answer = await dialog.remove(ctx);
-            layout.confirmRemoval(railItemKey(row));
+            await layout.confirmRemoval(railItemKey(row));
             return answer;
           } } };
         }) };
@@ -318,18 +158,18 @@ export function RailProjectItems({ workspace, path, model, layout, hasTabView, e
       if (ratio > 0.25 && ratio < 0.75) {
         const parent = isGroupKey(key) ? folderIdOfGroup(key)! : key;
         if (tree[parent] === undefined) return undefined;
-        return { parent, index: tree[parent]!.length, targetKey: key, placement: "inside" };
+        return { parent, targetKey: key, placement: "inside" };
       }
       const where = parentOf(tree, key);
       if (!where) return undefined;
-      return { parent: where.parent, index: ratio < 0.5 ? where.index : where.index + 1, targetKey: key,
+      return { parent: where.parent, targetKey: key,
         placement: ratio < 0.5 ? "before" : "after" };
     }
     const container = event.target.closest<HTMLElement>("[data-forge-rail-container]");
     if (!container || !event.currentTarget.contains(container)) return undefined;
     const parent = container.dataset.forgeRailContainer!;
     if (tree[parent] === undefined) return undefined;
-    return { parent, index: tree[parent]!.length, placement: "inside" };
+    return { parent, placement: "inside" };
   }
 
   function renderChildren(container: string, className: string, id: string, closed: boolean) {
@@ -345,7 +185,7 @@ export function RailProjectItems({ workspace, path, model, layout, hasTabView, e
 
   function drawRow(row: RailRow) {
     const key = railItemKey(row);
-    const draggable = canCategorize(row, workspace, hasTabView);
+    const draggable = layout.ready && canCategorize(row, workspace, hasTabView);
     const workspaceType = row.kind !== "workspace" ? undefined
       : row.workspaceKind === SessionWorkspace.name ? "session" : "place";
     const reference = row.kind === "thing" || row.presence.kind !== "inert"
@@ -397,7 +237,7 @@ export function RailProjectItems({ workspace, path, model, layout, hasTabView, e
       { id: "move", title: "移到组…", Icon: FolderOpenIcon,
         run: () => edit({ kind: "move", item: key, name: folder.name }) },
       { id: "rename", title: "重命名组…", Icon: EditIcon, run: () => edit({ kind: "name", folder }) },
-      { id: "remove", title: "移除组", Icon: DeleteIcon, run: () => layout.remove(folder.id) },
+      { id: "remove", title: "移除组", Icon: DeleteIcon, run: async () => { await layout.remove(folder.id); } },
     ];
     const inside = drop?.placement === "inside" && drop.parent === folder.id &&
       (drop.targetKey === undefined || drop.targetKey === key);
@@ -407,7 +247,7 @@ export function RailProjectItems({ workspace, path, model, layout, hasTabView, e
           <SidebarContextMenu target={{ kind: "category", workspace, name: folder.name, folder: folder.id }} items={items}>
             <div className="forge-ui-rail-folder-line" data-forge-rail-node={key}
               data-forge-drop={drop?.targetKey === key ? drop.placement : undefined}
-              draggable data-forge-rail-item={key} data-forge-dragging={dragging === key || undefined}>
+              draggable={layout.ready} data-forge-rail-item={layout.ready ? key : undefined} data-forge-dragging={dragging === key || undefined}>
               {editing?.folder?.id === folder.id ? <FolderNameForm editing={editing} layout={layout} onClose={() => edit()} /> : (
                 <button type="button" className="forge-ui-file-row" aria-expanded={!folder.closed}
                   aria-controls={`forge-category-${folder.id}`} onClick={() => layout.toggle(folder.id)}>
@@ -484,7 +324,9 @@ export function RailProjectItems({ workspace, path, model, layout, hasTabView, e
         const next = dropAt(event);
         if (!next || !canMoveNode(tree, layout.folders, item, next.parent)) return;
         event.preventDefault();
-        layout.move(item, next.parent, next.index);
+        const anchor = next.targetKey && (next.placement === "before" || next.placement === "after")
+          ? { key: next.targetKey, side: next.placement } : undefined;
+        void layout.move(item, next.parent, itemKeys, anchor);
         finish();
       }}
       onClickCapture={(event) => {

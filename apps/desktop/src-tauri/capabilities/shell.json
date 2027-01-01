@@ -1,0 +1,6 @@
+{
+  "identifier": "desktop-shell",
+  "description": "Only bundled shell webviews may subscribe to desktop updates.",
+  "webviews": ["shell-*"],
+  "permissions": ["core:event:allow-listen", "core:event:allow-unlisten"]
+}

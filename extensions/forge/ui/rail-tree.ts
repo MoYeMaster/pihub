@@ -1,6 +1,6 @@
 // Ordering and nesting for project entries and groups. Tree keys are item keys or `group:<folderId>`.
 export type RailFolder = { readonly id: string; readonly name: string; readonly closed?: boolean };
-export type RailTree = Readonly<Record<string, readonly string[]>>;
+export type RailTree = Readonly<Record<string, string[]>>;
 
 export const RAIL_ROOT = "root";
 const GROUP_PREFIX = "group:";
@@ -50,34 +50,36 @@ export function canonicalTree(
   for (const id of folderIds) result[id] = [];
   for (const key of items) result[key] = [];
   const placed = new Set<string>();
-  const visit = (container: string, keys: readonly string[] | undefined, ancestors: ReadonlySet<string>) => {
-    for (const key of keys ?? []) {
-      if (isGroupKey(key)) {
-        const id = folderIdOfGroup(key)!;
-        if (!folderIds.has(id) || placed.has(key) || ancestors.has(key)) continue;
-        placed.add(key);
-        result[container]!.push(key);
-        visit(id, raw[id], new Set([...ancestors, key]));
-      } else if (items.has(key) && !placed.has(key) && !ancestors.has(key)) {
-        placed.add(key);
-        result[container]!.push(key);
-        visit(key, raw[key], new Set([...ancestors, key]));
-      }
+  const visit = (start: string) => {
+    // Old browser records have no depth limit. Mark before descending to reject cycles and duplicates alike.
+    const stack = [{ container: start, keys: raw[start] ?? [], next: 0 }];
+    while (stack.length) {
+      const frame = stack.at(-1)!;
+      const key = frame.keys[frame.next++];
+      if (key === undefined) { stack.pop(); continue; }
+      if (placed.has(key)) continue;
+      const id = folderIdOfGroup(key);
+      if (id === undefined ? !items.has(key) : !folderIds.has(id)) continue;
+      placed.add(key);
+      result[frame.container]!.push(key);
+      const container = id ?? key;
+      const keys = raw[container];
+      if (keys?.length) stack.push({ container, keys, next: 0 });
     }
   };
-  visit(RAIL_ROOT, raw[RAIL_ROOT], new Set());
+  visit(RAIL_ROOT);
   for (const { id } of folders) {
     const key = groupKey(id);
     if (placed.has(key)) continue;
     placed.add(key);
     result[RAIL_ROOT]!.push(key);
-    visit(id, raw[id], new Set([key]));
+    visit(id);
   }
   for (const key of itemKeys) {
     if (placed.has(key)) continue;
     placed.add(key);
     result[RAIL_ROOT]!.push(key);
-    visit(key, raw[key], new Set([key]));
+    visit(key);
   }
   return result;
 }
@@ -156,7 +158,7 @@ export function moveNode(tree: RailTree, key: string, parent: string, index: num
   if (from?.parent === parent && from.index < index) at -= 1;
   at = Math.max(0, Math.min(at, target.length));
   target.splice(at, 0, key);
-  const next: Record<string, readonly string[]> = { ...tree, [parent]: target };
+  const next = { ...tree, [parent]: target };
   if (from && from.parent !== parent) next[from.parent] = source;
   return next;
 }

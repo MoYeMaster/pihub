@@ -8,7 +8,7 @@
 
 | 插件 | Version / facet | Agent Tools | Things、界面与公开入口 | 数据与配置 |
 | --- | --- | --- | --- | --- |
-| `forge.ui` | 0.7.24 · Server、Web | 无 | 自定义 Chrome、Coding rail、双区 tabs、聊天展示；公开 web registries。新建项目的原生文件夹对话框有 UI 专属 Server RPC；侧栏文件写入由 Explorer 提供 | Roam page slots 保存布局、项目组和导航偏好；不拥有独立业务库 |
+| `forge.ui` | 0.7.24 · Server、Web | 无 | 自定义 Chrome、Coding rail、双区 tabs、聊天展示；公开 web registries。新建项目的原生文件夹对话框有 UI 专属 Server RPC；侧栏文件写入由 Explorer 提供 | 本地 page slots 保存界面和导航偏好；组、层级和聊天标记使用 Roam Chord 表。见 [持久化审计与迁移](PERSISTENCE.md) |
 | `forge.git` | 0.1.0 · Server、Worker、Web | 无 | `forge.git.panel`、原生管理视图；`ProjectGit` 项目 API；可选 diff、侧栏、聊天变更摘要 | 由项目 Machine 执行 Git；工作树、Git 对象、对话快照文件保留在 Git 仓库中 |
 | `forge.usage` | 0.7.2 · Server、Web | 无 | 无 Thing；`UsageStats.scan`、`UsageQuota.check/checkProvider`；原生 rail 与 composer 入口 | Owner-only；只读统计适配器读取 Roam 账本/条目，缓存 `cache/forge.usage/stats-v1.json`；额度复用原生 Providers 的授权与续期 |
 | `forge.explorer` | 0.1.0 · Server、Web | 无 | `forge.explorer.panel` 的 `query/apply`，以及 `ProjectFileWrites` v1：创建、改名、复制、移动、删除 | 文件留在项目目录；编辑版本检查和路径范围；插件不建文件库 |

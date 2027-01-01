@@ -2,27 +2,20 @@ import { type SessionId, withAbortSignal } from "@earendil-works/pi-roam/v1";
 import { INPUT_ENTRY, saidParts } from "@earendil-works/pi-roam/v1/harness";
 import { AgentConversation, ChatEntry } from "@earendil-works/pi-roam/v1/sessions";
 import {
-  createPortal, type ConversationView, type EntryRecord, useAction, useHeld, usePageSlot,
+  createPortal, type ConversationView, type EntryRecord, ErrorLine, useAction, useHeld, useMe,
 } from "@earendil-works/pi-roam/v1/web";
 import { useMainConversation } from "@earendil-works/pi-roam/v1/web/sessions";
 import { TranscriptEntryLink } from "@earendil-works/pi-roam/v1/web/transcript";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { ui } from "./settings.tsx";
+import { readLegacyBookmarks } from "./chat-bookmarks-legacy.ts";
+import { ChatBookmarks } from "./chat-bookmarks.ts";
 import { HoverTip } from "./tooltip.tsx";
 import { RegionContextMenu } from "./context-menu.tsx";
 
 type EntryId = EntryRecord["id"];
 type Excerpt = { id: EntryId; kind: "prompt" | "reply" | "reset"; text: string };
 type Turn = { id: EntryId; prompt: string; reply?: string };
-const Bookmarks = ui.pageSlot("chat-timeline-bookmarks", {
-  initial: [] as number[],
-  stored: {
-    version: 1,
-    parse: (value: unknown) => Array.isArray(value)
-      ? value.filter((id): id is number => typeof id === "number" && Number.isSafeInteger(id) && id > 0)
-      : [],
-  },
-});
+const BOOKMARK_READ = ["entries"] as const;
 
 function excerpts(entries: readonly EntryRecord[]): Excerpt[] {
   return entries.flatMap((entry): Excerpt[] => {
@@ -106,8 +99,21 @@ export function ChatTimeline({ root, session }: { root: HTMLElement; session: Se
   const { conversation, turns } = useTimeline(session);
   const [region, setRegion] = useState<HTMLElement | null>(null);
   const [visibleTurns, setVisibleTurns] = useState<readonly EntryId[]>([]);
-  const [bookmarks, setBookmarks] = usePageSlot(Bookmarks, JSON.stringify([session, conversation]));
+  const bookmarkHold = useHeld(ChatBookmarks, conversation ? { session, conversation } : undefined, BOOKMARK_READ);
+  const bookmarkRef = bookmarkHold.kind === "ready" ? bookmarkHold.held.plain : undefined;
+  const entries = bookmarkHold.kind === "ready" ? bookmarkHold.held.data.entries : undefined;
+  const bookmarks = useMemo(() => new Set(entries), [entries]);
+  const me = useMe();
+  const person = me?.kind === "person" ? me.person : undefined;
+  const { overlap: importLegacy, error: importError } = useAction(bookmarkRef);
+  const { overlap: changeBookmark, error: bookmarkError } = useAction(bookmarkRef);
   const rail = useRef<HTMLElement>(null);
+
+  useEffect(() => {
+    if (!person || !conversation || !bookmarkRef) return;
+    const raw = readLegacyBookmarks(person, session, conversation);
+    if (raw !== null) void importLegacy((ctx) => bookmarkRef.importLegacy({ raw }, ctx));
+  }, [person, session, conversation, bookmarkRef, importLegacy]);
 
   useEffect(() => {
     if (!conversation) return;
@@ -176,8 +182,9 @@ export function ChatTimeline({ root, session }: { root: HTMLElement; session: Se
   if (!region || !scroller || !conversation || region.dataset.transcript !== conversation || !turns.length) return null;
   return createPortal(
     <nav className="forge-ui-message-map" aria-label="聊天时间轴" data-forge-menu-area="chat-timeline" ref={rail}>
+      <ErrorLine text={bookmarkError ?? importError} />
       {turns.map(({ id, prompt, reply }, index) => {
-        const saved = bookmarks.includes(id);
+        const saved = bookmarks.has(id);
         const visible = visibleTurns.includes(id);
         const preview = (
           <span className="forge-ui-message-preview">
@@ -191,8 +198,8 @@ export function ChatTimeline({ root, session }: { root: HTMLElement; session: Se
             {(href) => (
                 <RegionContextMenu className="forge-ui-message-tick"
                   target={{ area: "chat-marker", id: String(id), name: prompt, session, conversation }}
-                  items={[{ id: "bookmark", title: saved ? "取消标记" : "标记这轮对话",
-                    run: () => setBookmarks((current) => saved ? current.filter((entry) => entry !== id) : [...current, id]) }]}>
+                  items={bookmarkRef ? [{ id: "bookmark", title: saved ? "取消标记" : "标记这轮对话",
+                    run: async () => { await changeBookmark((ctx) => bookmarkRef.set({ entry: id, saved: !saved }, ctx)); } }] : []}>
                   <HoverTip text={preview} side="inline-end">
                     <a href={href} className="forge-ui-message-marker" data-bookmarked={saved || undefined}
                       data-visible-turn={visible || undefined}
